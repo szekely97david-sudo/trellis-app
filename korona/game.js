@@ -1,0 +1,703 @@
+/* A KORONA ÁRA — játékvezető (a tableten fut). Egyetlen hiteles állapot; a telefonok csak műveleteket küldenek.
+   publicView(): ami bárkinek látható. privateView(pid): csak az adott játékosé. */
+(function (root) {
+  'use strict';
+  const E = root.KoronaEngine;
+
+  const COLORS = [
+    { hex: '#e53935', name: 'Piros', icon: '🦊' }, { hex: '#1e88e5', name: 'Kék', icon: '🐳' },
+    { hex: '#43a047', name: 'Zöld', icon: '🐸' }, { hex: '#fdd835', name: 'Sárga', icon: '🐝' },
+    { hex: '#b05bd6', name: 'Lila', icon: '🦄' }, { hex: '#fb8c00', name: 'Narancs', icon: '🦁' },
+    { hex: '#b0bec5', name: 'Ezüst', icon: '🦉' }, { hex: '#f06292', name: 'Rózsaszín', icon: '🦩' },
+  ];
+  const SIDES = ['Észak', 'Kelet', 'Dél', 'Nyugat'];
+  const T = { secret: 30, mgIntro: 16, minigame: 60, mgResult: 6, tax: 35, taxResult: 9, tips: 20, treasuryResult: 9,
+              council: 12, planning: 75, siege: 26, results: 16, vote: 15, voteResult: 7, draw: 9 };
+  const MG = {
+    szinkaosz:   { name: 'Színkáosz', target: 250, intro: 'Következik a Színkáosz! Érintsd meg a kért színt. Figyelj: néha a felirat jelentése, néha a betű színe a feladat. A végén a gombok is ugrálnak. Hiba esetén pontlevonás.' },
+    szallitmany: { name: 'Hibás szállítmány', target: 200, intro: 'Következik a Hibás szállítmány! A rácsban egyetlen jel más, mint a többi. Találd meg minél gyorsabban. A rács egyre nagyobb lesz.' },
+    futar:       { name: 'Királyi futár', target: 150, intro: 'Következik a Királyi futár! Egy útvonal villan fel a rácson. Jegyezd meg, és érintsd vissza a mezőket sorrendben. Az útvonal egyre hosszabb.' },
+    kovacs:      { name: 'Kovácsmester', target: 230, intro: 'Következik a Kovácsmester! A mutató ide-oda szalad. Üss akkor, amikor a zöld mezőben van. A mutató gyorsul, a zöld mező keskenyedik.' },
+  };
+  const ROUND_PLAN = [{ mg: 'szinkaosz', ev: 'tax' }, { mg: 'szallitmany', ev: 'treasury' }, { mg: 'futar', ev: 'tax' }, { mg: 'kovacs', ev: 'treasury' }];
+
+  // ---------- küldetések ----------
+  const MISSIONS = [
+    { id: 'kapzsi', name: 'Kapzsi', text: 'Hozz ki a kincstárból legalább 180 G-t.', gold: 100, ev: 'treasury', check: c => c.tr && c.tr.gain >= 180 },
+    { id: 'megfontolt', name: 'Megfontolt', text: 'Szerezz legalább 100 G-t a kincstárból úgy, hogy legfeljebb 16%-os veszélynél szállsz ki.', gold: 70, ev: 'treasury', check: c => c.tr && c.tr.gain >= 100 && c.tr.risk <= 0.16 },
+    { id: 'vakmero', name: 'Vakmerő', text: 'Légy az utolsó sikeres kiszálló a kincstárból, legalább 120 G-vel.', gold: 100, ev: 'treasury', check: c => c.tr && c.tr.lastExit && c.tr.gain >= 120 },
+    { id: 'onfelaldozo', name: 'Önfeláldozó', text: 'Ragadj bent a kincstárban, és ne essen el a várad (legalább 3 gépi támadó ellen).', gold: 0, ev: 'treasury', check: c => c.tr && c.tr.stuck && c.noBreach && c.aiTotal >= 3 },
+    { id: 'fosveny', name: 'Fösvény', text: 'Fizess 0 G adót, és az adó mégis gyűljön össze.', gold: 80, ev: 'tax', check: c => c.tax && c.tax.paid === 0 && c.tax.success },
+    { id: 'nagylelku', name: 'Nagylelkű', text: 'Fizess legalább másfélszeres fejkvótát adóba, és ne essen el a várad.', gold: 100, ev: 'tax', check: c => c.tax && c.tax.paid >= 1.5 * c.tax.perCap && c.noBreach },
+    { id: 'latnok', name: 'Látnok', text: 'Mindkét tipped legyen helyes ebben a körben.', gold: 80, check: c => c.tipsCorrect >= 2 },
+    { id: 'hodito', name: 'Hódító', text: 'Legalább 2 katonád jusson be egy ellenfél várába.', gold: 100, minRound: 2, check: c => c.sentSurvivors >= 2 },
+    { id: 'portyazo', name: 'Gazdag portyázó', text: 'Rabolj legalább 120 G-t, és maradjon legalább 1 védőd otthon.', gold: 100, minRound: 2, check: c => c.lootGain >= 120 && c.defLeft >= 1 },
+    { id: 'meztelen', name: 'Meztelen vár', text: 'Egyik oldalon se legyen falad, legalább 3 gépi támadó jöjjön, és ne essen el a várad.', gold: 80, minRound: 2, check: c => c.noWalls && c.aiTotal >= 3 && c.noBreach },
+    { id: 'kardmester', name: 'Kard mestere', text: 'Ne legyen egyetlen íjászod sem, legalább 4 ellenség jöjjön, és ne essen el a várad.', gold: 90, check: c => c.noArchers && c.enemies >= 4 && c.noBreach },
+    { id: 'utolso', name: 'Utolsó emberig', text: 'Ne essen el a várad legalább 3 ellenség ellen, és legfeljebb 1 védőd maradjon.', gold: 100, check: c => c.noBreach && c.enemies >= 3 && c.defLeft <= 1 },
+    { id: 'bevehetetlen', name: 'Bevehetetlen erőd', text: 'Legalább 3 oldalról támadjanak, és ne essen el a várad.', gold: 100, minRound: 3, check: c => c.sidesAttacked >= 3 && c.noBreach },
+    { id: 'nyilzapor', name: 'Nyílzápor', text: 'Védő íjászaid lőjenek le legalább 4 támadót, és legfeljebb 1 íjászod vesszen oda.', gold: 80, check: c => c.archerKills >= 4 && c.archerLoss <= 1 },
+    { id: 'mindent', name: 'Mindent vagy semmit', text: 'Küldd támadni a sereged legalább felét (min. 2 katona), és ne essen el a várad.', gold: 100, minRound: 2, check: c => c.sentTotal >= 2 && c.sentTotal * 2 >= c.armyStart && c.noBreach },
+    { id: 'kiralyvadasz', name: 'Királyvadász', text: 'Legalább 1 katonád jusson be az élen álló játékos várába.', gold: 100, minRound: 2, leaderHunt: true, check: c => c.hitLeader },
+  ];
+  const MISSION_BY_ID = Object.fromEntries(MISSIONS.map(m => [m.id, m]));
+
+  // ---------- Árnyéktanács ----------
+  const COUNCIL = {
+    global: [
+      { id: 'wealthTax', name: 'Rendkívüli vagyonadó', text: 'Mindenki elveszti aranya egy részét: az élen álló 50%-ot, a második 30%-ot, a többiek 20%-ot.', cost: 0 },
+      { id: 'plague', name: 'Fekete járvány', text: 'Mindenki elveszti katonái felét, az élen álló kétharmadát.', cost: 0 },
+      { id: 'fire', name: 'Tűzvész', text: 'Minden fal egy szintet romlik.', cost: 0 },
+      { id: 'strike', name: 'Kovácssztrájk', text: 'Ebben a körben minden katona 20 G-vel drágább.', cost: 0 },
+      { id: 'famine', name: 'Éhínség', text: 'Mindenki katonánként 10 G-t veszít (legfeljebb 100 G-t).', cost: 0 },
+      { id: 'invasion', name: 'Invázió', text: 'Minden várra 25%-kal több gépi támadó érkezik.', cost: 0 },
+    ],
+    targeted: [
+      { id: 'bandits', name: 'Rablóbandák', text: 'A célpontra másfélszer annyi gépi támadó jön.', cost: 30 },
+      { id: 'sabotage', name: 'Szabotőrök', text: 'A célpont legerősebb fala egy szintet romlik.', cost: 20, needWall: true },
+      { id: 'fine', name: 'Pénzbírság', text: 'A célpont legfeljebb 100 G-t veszít.', cost: 30 },
+      { id: 'gates', name: 'Zárt kapuk', text: 'A célpont ebben a körben nem küldhet támadókat.', cost: 20 },
+      { id: 'embargo', name: 'Embargó', text: 'A célpont ebben a körben legfeljebb 3 katonát vehet.', cost: 20 },
+    ],
+    positive: [
+      { id: 'halfWalls', name: 'Féláras falak', text: 'Ebben a körben minden fal fél áron épül, mindenkinek.', cost: 40 },
+      { id: 'feast', name: 'Fosztogatók ünnepe', text: 'Ebben a körben minden bejutott emberi katona +30 G zsákmányt kér.', cost: 40 },
+      { id: 'mercy', name: 'Királyi kegyelem', text: 'Mindenki visszakap 2 várpontot (legfeljebb 10-ig).', cost: 50, needHurt: true },
+    ],
+  };
+
+  function now() { return Date.now(); }
+
+  class GameMaster {
+    constructor(opts = {}) {
+      this.cfg = { ...E.CONFIG, ...(opts.cfg || {}) };
+      this.speed = opts.speed || 1;
+      this.seed = opts.seed ?? (Math.random() * 2 ** 31) | 0;
+      this.r = E.makeRng(this.seed);
+      this.onChange = opts.onChange || (() => {});
+      this.G = { phase: 'lobby', round: 0, maxRounds: 4, bonusAsked: false, deadline: null, players: [], narr: { seq: 0, text: '' }, ann: [], history: [] };
+      this.R = null;
+      this.narrSeq = 0;
+    }
+    // ---------- segédek ----------
+    P(id) { return this.G.players.find(p => p.id === id); }
+    byToken(t) { return this.G.players.find(p => p.token === t); }
+    active() { return this.G.players; }
+    say(text) { this.G.narr = { seq: ++this.narrSeq, text: text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]\uFE0F?/gu, '').replace(/ +([,.])/g, '$1').replace(/  +/g, ' ') }; }
+    setDeadline(sec) { this.G.phaseStart = now(); this.G.deadline = sec == null ? null : now() + Math.round(sec * 1000 / this.speed); }
+    changed() { this.onChange(); }
+    name(id) { return this.P(id)?.name || '?'; }
+    ranks() { return E.ranks(this.G.players); }
+    leaderId(excl) { const c = this.G.players.filter(p => p.id !== excl).sort((a, b) => b.vp - a.vp || this.r() - .5); return c[0]?.id; }
+    roundInfo(round) { return round <= 4 ? ROUND_PLAN[round - 1] : this.G.bonusPlan; }
+
+    // ---------- műveletek ----------
+    handle(token, a) {
+      const G = this.G;
+      if (a.type === 'hello') return this.changed();
+      if (a.type === 'join') return this.join(token, a);
+      if (a.type?.startsWith('host_')) return token === 'host' ? this.hostAction(a) : undefined;   // csak a tablet
+      const p = this.byToken(token); if (!p) return;
+      const wasOff = !p.connected; p.connected = true; p.lastSeen = now();
+      if (a.type === 'ping') { if (wasOff) this.changed(); return; }
+      // lejárt fázis: előbb lezárjuk, a késve érkező döntés már nem számít
+      if (G.deadline && now() >= G.deadline) { this.tick(); }
+      const R = this.R;
+      switch (a.type) {
+        case 'activate':
+          if (G.phase !== 'secret') return;
+          if (a.card == null) { R.missionAct[p.id] = null; break; }
+          if (p.hand.includes(a.card) && this.canActivate(a.card)) R.missionAct[p.id] = a.card;
+          break;
+        case 'offer': {
+          if (G.phase !== 'secret' || !R.offers[p.id]) return;
+          const o = R.offers[p.id];
+          o.decided = true; o.accept = !!a.accept;
+          if (o.kind === 'targeted' && a.target && a.target !== p.id && this.P(a.target)) o.target = a.target;
+          break; }
+        case 'prophecy':   // jóslat: ki szenvedi el a legtöbb betörést? (mindenki, kivéve a célzott levél gazdáját)
+          if (G.phase !== 'secret' || R.offers[p.id]?.kind === 'targeted') return;
+          R.prophecy[p.id] = a.target && a.target !== p.id && this.P(a.target) ? a.target : null; break;
+        case 'decoy':      // az ál-levél gombjai: nincs hatásuk, csak hogy a képernyő ugyanúgy nézzen ki
+          if (G.phase !== 'secret' || R.offers[p.id]) return;
+          R.decoy[p.id] = !!a.accept; break;
+        case 'mgProgress':
+          if (G.phase !== 'minigame' || R.mgScores[p.id] != null) return;
+          R.mgPartial[p.id] = Math.max(R.mgPartial[p.id] || 0, Math.floor(+a.score || 0)); return;
+        case 'mgScore':
+          if (G.phase !== 'minigame' || R.mgScores[p.id] != null) return;
+          R.mgScores[p.id] = Math.max(R.mgPartial[p.id] || 0, Math.floor(+a.score || 0)); R.ready.add(p.id); break;
+        case 'tax':
+          if (G.phase !== 'tax') return;
+          R.taxPay[p.id] = Math.max(0, Math.min(p.gold, Math.floor(+a.amount || 0))); R.ready.add(p.id); break;
+        case 'tip':
+          if (G.phase !== 'tips' || ![0, 1].includes(a.q)) return;
+          if (a.target === p.id) return;
+          (R.tips[p.id] ||= [null, null])[a.q] = a.target && this.P(a.target) ? a.target : null; break;
+        case 'exit':
+          if (G.phase !== 'treasury' || !R.tr.open || R.tr.exits[p.id] != null) return;
+          R.tr.exits[p.id] = { tick: R.tr.tick, gain: R.tr.tick * this.cfg.treasuryStep, risk: this.cfg.treasuryP[R.tr.tick] ?? 1, at: now() };
+          if (this.active().every(q => R.tr.exits[q.id] != null)) this.endTreasury();
+          break;
+        case 'plan':
+          if (G.phase !== 'planning') return;
+          if (JSON.stringify(R.plans[p.id]) !== JSON.stringify(a.plan)) R.ready.delete(p.id);   // módosított terv = nincs kész
+          R.plans[p.id] = a.plan; break;
+        case 'vote':
+          if (G.phase !== 'vote') return;
+          R.votes[p.id] = !!a.yes; break;
+        case 'ready':
+          if (!['tax', 'tips', 'planning', 'vote', 'mg_result', 'tax_result', 'treasury_result', 'results'].includes(G.phase)) return;
+          R.ready.add(p.id); break;
+        default: return;
+      }
+      if (R && R.ready && G.phase !== 'secret' && G.phase !== 'treasury' && this.active().every(q => R.ready.has(q.id))) return this.advance();
+      this.changed();
+    }
+    join(token, a) {
+      const G = this.G;
+      let p = this.byToken(token);
+      if (p) { p.connected = true; return this.changed(); }       // visszacsatlakozás
+      if (G.phase !== 'lobby' || G.players.length >= 8) return;
+      let name = String(a.name || '').trim().slice(0, 14) || 'Játékos';
+      while (G.players.some(q => q.name.toLowerCase() === name.toLowerCase())) name += ' 2';
+      let color = +a.color;
+      if (!(color >= 0 && color < 8) || G.players.some(q => q.color === color)) color = [0, 1, 2, 3, 4, 5, 6, 7].find(c => !G.players.some(q => q.color === c));
+      G.players.push(this.newPlayer(token, name, color, false));
+      this.changed();
+    }
+    newPlayer(token, name, color, isBot) {
+      const c = this.cfg;
+      return { id: 'p' + (this.G.players.length + 1) + '_' + Math.floor(this.r() * 1e6), token, name, color, isBot, skill: isBot ? .3 + this.r() * .5 : null,
+        connected: true, lastSeen: now(), gold: c.startGold, hp: c.startHp, walls: [0, 0, 0, 0], a: c.startArchers, s: c.startSwords, vp: 0,
+        hand: [], missionsDone: [], stats: { loot: 0, lootLost: 0, taxPaid: 0, treasury: 0, bestExit: 0, kills: 0, held: 0 }, lastIncome: 0, msgs: [] };
+    }
+    hostAction(a) {
+      const G = this.G;
+      if (a.type === 'host_addBot' && G.phase === 'lobby' && G.players.length < 8) {
+        const names = ['Mátyás', 'Ilona', 'Botond', 'Réka', 'Kende', 'Emese', 'Zsolt', 'Csenge'];
+        const name = names.find(n => !G.players.some(p => p.name.startsWith(n))) || 'Bot';
+        const color = [0, 1, 2, 3, 4, 5, 6, 7].find(c => !G.players.some(q => q.color === c));
+        G.players.push(this.newPlayer('bot-' + this.r(), name + ' 🤖', color, true));
+      }
+      if (a.type === 'host_kick' && G.phase === 'lobby') G.players = G.players.filter(p => p.id !== a.id);
+      if (a.type === 'host_start' && G.phase === 'lobby' && G.players.length >= 2) { this.setupGame(); this.enter('intro'); return; }
+      if (a.type === 'host_next') return this.advance();
+      this.changed();
+    }
+
+    // ---------- játék indítása ----------
+    setupGame() {
+      const ids = this.G.players.map(p => p.id);
+      // Árnyéktanács-kiosztás a 2–4. körre: körönként 3 különböző ember, mindenki legalább egyszer (ha lehet)
+      const per = Math.min(3, ids.length);
+      for (let tries = 0; tries < 500; tries++) {
+        let pool = this.r.shuffle(ids);
+        while (pool.length < per * 3) pool.push(this.r.pick(ids));
+        pool = pool.slice(0, per * 3);
+        const rounds = [pool.slice(0, per), pool.slice(per, 2 * per), pool.slice(2 * per)];
+        if (rounds.every(x => new Set(x).size === x.length)) { this.councilTable = { 2: rounds[0], 3: rounds[1], 4: rounds[2] }; break; }
+      }
+      this.G.councilCount = {}; ids.forEach(id => this.G.councilCount[id] = 0);
+    }
+
+    // ---------- fázisok ----------
+    advance() {
+      const G = this.G, ev = G.round ? this.roundInfo(G.round).ev : null;
+      const seq = {
+        intro: () => this.startRound(1),
+        secret: () => this.enter('mg_intro'),
+        mg_intro: () => this.enter('minigame'),
+        minigame: () => this.enter('mg_result'),
+        mg_result: () => this.enter(ev === 'tax' ? 'tax' : 'tips'),
+        tax: () => this.enter('tax_result'),
+        tax_result: () => this.enter('tips'),
+        tips: () => { if (ev === 'tax') { this.scoreTaxTips(); this.enter('council'); } else this.enter('treasury'); },
+        treasury: () => this.endTreasury(),
+        treasury_result: () => this.enter('council'),
+        council: () => this.enter('planning'),
+        planning: () => this.enter('siege'),
+        siege: () => this.enter('results'),
+        results: () => this.afterRound(),
+        vote: () => this.enter('vote_result'),
+        vote_result: () => this.R.voteYes ? this.enter('draw') : this.enter('final'),
+        draw: () => this.startRound(5),
+      };
+      (seq[G.phase] || (() => {}))();
+    }
+    afterRound() {
+      const G = this.G;
+      if (G.round < 4) return this.startRound(G.round + 1);
+      if (G.round === 4 && !G.bonusAsked) { G.bonusAsked = true; return this.enter('vote'); }
+      this.enter('final');
+    }
+    startRound(n) {
+      const G = this.G;
+      G.round = n; G.maxRounds = Math.max(G.maxRounds, n);
+      const info = this.roundInfo(n);
+      this.R = { mg: info.mg, ev: info.ev, ready: new Set(), missionAct: {}, offers: {}, prophecy: {}, decoy: {}, mgPartial: {}, mgScores: {}, taxPay: {}, tips: {}, plans: {}, votes: {},
+                 mods: {}, effects: [], freeUnits: {}, ctx: {}, priv: {} };
+      G.ann = [];
+      this.drawMissions();
+      this.setupCouncil();
+      this.enter('secret');
+    }
+    enter(phase) {
+      const G = this.G, R = this.R;
+      G.phase = phase;
+      if (R) R.ready = new Set();
+      const ev = R?.ev;
+      switch (phase) {
+        case 'intro':
+          this.setDeadline(null);
+          this.say('Üdvözöllek benneteket a Korona Ára játékban! Mindenki egy várat véd négy égtáj felől. Aranyat a minijátékokból, a közös eseményekből és fosztogatásból szereztek. Katonát és falat vehettek, és titokban megtámadhatjátok egymást. Aki a végén a legtöbb győzelmi pontot gyűjti, az nyer. Kezdődjön a játék!');
+          break;
+        case 'secret': {
+          this.setDeadline(T.secret);
+          const hasCouncil = Object.keys(R.offers).length > 0;
+          this.say(`${G.round}. kör. ${G.round === 5 ? 'Ráadáskör! ' : ''}Titkos fázis: nézzétek meg a küldetéskártyáitokat${hasCouncil ? ', és olvassátok el a titkos leveleteket' : ''}. Takarjátok el a telefonotokat!`);
+          break; }
+        case 'mg_intro': this.setDeadline(T.mgIntro); this.say(MG[R.mg].intro); break;
+        case 'minigame': R.mgSeed = Math.floor(this.r() * 1e9); R.mgStart = now() + 1500; this.G.phaseStart = now(); this.G.deadline = R.mgStart + Math.round(T.minigame * 1000 / this.speed) + 3000; this.say('Rajt!'); break;
+        case 'mg_result': {
+          this.setDeadline(T.mgResult);
+          for (const p of this.active()) {
+            const raw = R.mgScores[p.id] ?? R.mgPartial[p.id] ?? (p.isBot ? Math.round(MG[R.mg].target * Math.min(1, p.skill + (this.r() - .5) * .2)) : 0);
+            R.mgScores[p.id] = raw;
+            const inc = this.cfg.baseIncome + Math.floor(this.cfg.skillIncomeMax * Math.max(0, Math.min(1, raw / MG[R.mg].target)));
+            p.gold += inc; p.lastIncome = inc;
+          }
+          const best = this.active().slice().sort((a, b) => R.mgScores[b.id] - R.mgScores[a.id])[0];
+          this.say(`Vége! A legjobb eredményt ${best.name} érte el. Mindenki megkapta a jutalmát.`);
+          break; }
+        case 'tax': {
+          this.setDeadline(T.tax);
+          const pc = this.cfg.tax.perCap[G.round - 1] || this.cfg.tax.perCap[2];
+          R.taxTarget = pc * this.active().length; R.perCap = pc;
+          this.say(`Királyi adó! A király ${R.taxTarget} aranyat követel összesen, ez fejenként ${pc}. Ha összegyűlik, mindenki kap egy ingyen katonát. Ha nem, a király behajtja: mindenkitől ${this.cfg.tax.fine[G.round - 1] || 120} aranyig kiegészíti a befizetést. Tíz másodpercetek van megígérni, ki mennyit vállal, aztán titokban fizessetek!`);
+          break; }
+        case 'tax_result': {
+          this.setDeadline(T.taxResult);
+          const contrib = {}; this.active().forEach(p => contrib[p.id] = R.taxPay[p.id] ?? (p.isBot ? Math.min(p.gold, Math.round(R.perCap * (.5 + this.r()))) : 0));
+          R.taxPay = contrib;
+          const ri = Math.min(G.round, 5) - 1;
+          const cfg = { ...this.cfg, tax: { perCap: this.cfg.tax.perCap.map((x, i) => i === ri ? R.perCap : x), fine: this.cfg.tax.fine.map((x, i) => i === ri ? (x || 120) : x) } };
+          const res = E.resolveTax(this.active(), contrib, G.round, cfg);
+          res.players.forEach(q => { const p = this.P(q.id); const before = p.gold; p.gold = q.gold; p.vp = q.vp; p.stats.taxPaid += contrib[p.id]; R.priv[p.id] = { taxLoss: before - q.gold }; });
+          R.taxResult = { sum: res.sum, target: res.target, success: res.success };
+          if (res.success) this.active().forEach(p => R.freeUnits[p.id] = 1);
+          this.say(res.success ? `Összegyűlt ${res.sum} arany! Az adó sikeres, mindenki kap egy ingyen katonát.` : `Csak ${res.sum} arany gyűlt össze a ${res.target}-ból. Az adó elbukott, a király behajtja a hiányt!`);
+          break; }
+        case 'tips': {
+          this.setDeadline(T.tips);
+          R.tipQs = ev === 'tax'
+            ? (G.round >= 3 ? ['Ki fizette a legtöbb adót?', 'Ki fizetett nulla adót?'] : ['Ki fizette a legtöbb adót?', 'Ki fizette a legkevesebb adót?'])
+            : ['Ki száll ki elsőként a kincstárból?', 'Ki viszi haza a legtöbb aranyat a kincstárból?'];
+          this.say(ev === 'tax' ? 'Tippeljetek! ' + R.tipQs.join(' És: ') + ' A helyes tipp 25 aranyat és 5 győzelmi pontot ér.' : 'Mindjárt nyílik a királyi kincstár! Előbb tippeljetek: ' + R.tipQs.join(' És: ') + ' A helyes tipp 25 aranyat és 5 győzelmi pontot ér.');
+          break; }
+        case 'treasury': {
+          this.setDeadline(null);
+          R.tr = { open: true, tick: 0, close: E.drawTreasuryClose(this.r, this.cfg), exits: {}, nextTickAt: now() + 4000 / this.speed, startAt: now() };
+          // botok kiszállási terve
+          R.botExit = {}; this.active().filter(p => p.isBot).forEach(p => R.botExit[p.id] = this.r.int(3, 9));
+          this.say('Kinyílt a királyi kincstár! Négy másodpercenként húsz arany kerül a ládába. Bármikor kiszállhatsz, és viszed, amit addig gyűjtöttél. De ha bezárul a kapu, aki bent maradt, mindent elveszít!');
+          break; }
+        case 'treasury_result': this.setDeadline(T.treasuryResult); break;
+        case 'council': this.enterCouncil(); break;
+        case 'planning': {
+          this.setDeadline(T.planning);
+          R.tiers = {}; this.active().forEach(p => R.tiers[p.id] = E.tier(p, this.cfg));
+          this.R.ai = E.genAI(this.active(), G.round, this.r, this.cfg, { invasion: R.mods.invasion, bandits: R.mods.bandits || [] });
+          this.say(G.round === 1 ? 'Haditervezés! Vegyetek katonát és falat, és osszátok szét a katonáitokat a négy oldalra. Az első körben még nincs támadás egymás ellen.' : 'Haditervezés! Vásároljatok, védjétek a négy oldalt, és ha mertek, küldjetek katonákat egy ellenfél várára! Most köthettek szövetséget is, de a király nem vállal garanciát az ígéretekre.');
+          break; }
+        case 'siege': this.setDeadline(T.siege); this.runSiege(); this.say('Ostrom! Nézzétek a telefonotokon, mi történik a váratoknál!'); break;
+        case 'results': { this.announceResults(); const len = G.ann.join(' ').length; this.setDeadline(Math.max(T.results, Math.ceil(len / 13) + 6)); break; }
+        case 'vote': this.setDeadline(T.vote); this.say('Vége a negyedik körnek. Játsszunk még egy ráadáskört? Szavazzatok! Legalább a játékosok többségének igent kell mondania.'); break;
+        case 'vote_result': {
+          this.setDeadline(T.voteResult);
+          this.active().filter(p => p.isBot).forEach(p => R.votes[p.id] ??= this.r() < .5);
+          const yes = Object.values(R.votes).filter(Boolean).length, need = Math.floor(this.active().length / 2) + 1;
+          R.voteYes = yes >= need; R.voteCount = { yes, need };
+          this.say(R.voteYes ? `${yes} igen szavazat! Jön a ráadáskör!` : `Csak ${yes} igen szavazat. Nincs ráadáskör, jöjjön az eredményhirdetés!`);
+          break; }
+        case 'draw': {
+          this.setDeadline(T.draw);
+          const mg = this.r.pick(Object.keys(MG)), ev2 = this.r.pick(['tax', 'treasury']);
+          G.bonusPlan = { mg, ev: ev2 };
+          this.say(`Sorsolás! A ráadáskör minijátéka: ${MG[mg].name}. A közös esemény: ${ev2 === 'tax' ? 'Királyi adó' : 'Királyi kincstár'}.`);
+          break; }
+        case 'final': this.setDeadline(null); this.finalize(); break;
+      }
+      if (this.R) this.botsAct(phase);
+      this.changed();
+    }
+    tick() {
+      const G = this.G, t = now();
+      if (G.phase === 'treasury') {
+        const tr = this.R.tr;
+        // botok kiszállnak
+        for (const p of this.active()) if (p.isBot && tr.exits[p.id] == null && tr.tick >= this.R.botExit[p.id] && tr.open) this.handle(p.token, { type: 'exit' });
+        if (G.phase === 'treasury' && t >= tr.nextTickAt) {
+          tr.tick++;
+          if (tr.tick >= tr.close) { tr.open = false; return this.endTreasury(); }
+          tr.nextTickAt += 4000 / this.speed;
+          this.changed();
+        }
+        return;
+      }
+      // kapcsolat: 15 mp jel nélkül = megszakadt (a telefon 5 mp-enként jelez)
+      let flip = false;
+      for (const p of G.players) if (!p.isBot && p.connected && t - (p.lastSeen || 0) > 15000) { p.connected = false; flip = true; }
+      if (G.deadline && t >= G.deadline) return this.advance();
+      if (flip) this.changed();
+    }
+
+    // ---------- küldetések ----------
+    eligibleMissions(p) {
+      const G = this.G, r = G.round;
+      const futureEvs = new Set(); for (let k = r; k <= Math.max(4, r); k++) futureEvs.add(this.roundInfo(k)?.ev);
+      const vps = this.G.players.map(q => q.vp).sort((a, b) => b - a);
+      const leaderGap = (vps[0] || 0) - (vps[1] || 0);
+      return MISSIONS.filter(m => !p.hand.includes(m.id) && !p.missionsDone.includes(m.id)
+        && (!m.ev || futureEvs.has(m.ev)) && (!m.minRound || m.minRound <= Math.max(r, 4))
+        && (!m.leaderHunt || leaderGap >= 15));
+    }
+    drawMissions() {
+      for (const p of this.active()) {
+        const el = this.eligibleMissions(p); if (!el.length) continue;
+        const m = this.r.pick(el); p.hand.push(m.id); if (p.hand.length > 3) p.hand.shift();
+      }
+    }
+    canActivate(id) { const m = MISSION_BY_ID[id], R = this.R; return (!m.ev || m.ev === R.ev) && (!m.minRound || m.minRound <= this.G.round); }
+
+    // ---------- Árnyéktanács ----------
+    setupCouncil() {
+      const G = this.G, R = this.R;
+      if (G.round < this.cfg.scFromRound) return;
+      let who;
+      if (G.round <= 4) who = this.councilTable?.[G.round] || [];
+      else { const ids = this.active().map(p => p.id).sort((a, b) => G.councilCount[a] - G.councilCount[b] || this.r() - .5); who = ids.slice(0, Math.min(3, ids.length)); }
+      const anyWall = this.active().some(p => p.walls.some(w => w > 0)), anyHurt = this.active().some(p => p.hp < 10);
+      const g = this.r.pick(COUNCIL.global.filter(c => !(c.id === 'plague' && G.round < 2)));
+      const tList = COUNCIL.targeted.filter(c => !(c.needWall && !anyWall) && !(g.id === 'plague' && c.id === 'bandits') && !(g.id === 'invasion' && c.id === 'bandits') && !(g.id === 'fire' && c.id === 'sabotage'));
+      const t = this.r.pick(tList);
+      const pos = this.r.pick(COUNCIL.positive.filter(c => !(c.needHurt && !anyHurt)));
+      const cards = this.r.shuffle([['global', g], ['targeted', t], ['positive', pos]]);
+      who.forEach((id, i) => { const [kind, card] = cards[i]; R.offers[id] = { kind, card: card.id, decided: false, accept: null, target: null }; G.councilCount[id]++; });
+    }
+    cardDef(o) { return COUNCIL[o.kind].find(c => c.id === o.card); }
+    enterCouncil() {
+      const G = this.G, R = this.R;
+      // időtúllépés: negatív lap -> elfogadva (célpont: az élen álló), pozitív -> elutasítva
+      for (const [id, o] of Object.entries(R.offers)) {
+        if (!o.decided) o.accept = o.kind !== 'positive';
+        if (o.kind === 'targeted' && !o.target) o.target = this.leaderId(id);
+        const c = this.cardDef(o), p = this.P(id);
+        if (o.accept && p.gold < c.cost) o.accept = false;
+      }
+      const eff = [];
+      const order = ['global', 'targeted', 'positive'];
+      for (const kind of order) for (const [id, o] of Object.entries(R.offers)) {
+        if (o.kind !== kind || !o.accept) continue;
+        const c = this.cardDef(o);
+        if (this.P(id).gold < c.cost) { o.accept = false; continue; }   // az előző lapok után már nincs rá pénze
+        this.P(id).gold -= c.cost;
+        eff.push(this.applyCard(o, c));
+      }
+      R.effects = eff.filter(Boolean);
+      if (G.round < this.cfg.scFromRound) { this.setDeadline(0.1); return; }
+      this.setDeadline(T.council);
+      this.say(R.effects.length ? 'Az Árnyéktanács döntött. ' + R.effects.map(e => e.say).join(' ') : 'Az Árnyéktanács ebben a körben hallgatott. Senki nem fogadta el az ajánlatát.');
+    }
+    applyCard(o, c) {
+      const R = this.R, ps = this.active();
+      const setAll = (arr) => arr.forEach(q => Object.assign(this.P(q.id), { gold: q.gold, a: q.a, s: q.s, walls: q.walls, hp: q.hp }));
+      const tn = o.target ? this.name(o.target) : '';
+      switch (c.id) {
+        case 'wealthTax': setAll(E.sc_wealthTax(ps, this.cfg)); return { name: c.name, say: 'Rendkívüli vagyonadó! Mindenki aranyat veszít, az élen állók többet.' };
+        case 'plague': setAll(E.sc_plague(ps, this.r)); return { name: c.name, say: 'Fekete járvány! Mindenki elveszíti katonái felét, az élen álló még többet.' };
+        case 'fire': setAll(E.sc_fire(ps)); return { name: c.name, say: 'Tűzvész! Minden fal egy szintet romlott.' };
+        case 'strike': R.mods.strike = true; return { name: c.name, say: 'Kovácssztrájk! Ebben a körben minden katona húsz arannyal drágább.' };
+        case 'famine': ps.forEach(p => { const q = this.P(p.id); q.gold -= Math.min(q.gold, 100, 10 * (q.a + q.s)); }); return { name: c.name, say: 'Éhínség! Mindenki katonánként tíz aranyat veszít.' };
+        case 'invasion': R.mods.invasion = true; return { name: c.name, say: 'Invázió! Minden várra több gépi támadó érkezik.' };
+        case 'bandits': (R.mods.bandits ||= []).push(o.target); return { name: c.name, say: `Rablóbandák indultak ${tn} vára felé!` };
+        case 'sabotage': { const q = this.P(o.target); const mx = Math.max(...q.walls); if (mx > 0) q.walls[q.walls.indexOf(mx)]--; return { name: c.name, say: `Szabotőrök rongálták meg ${tn} falát!` }; }
+        case 'fine': { const q = this.P(o.target); q.gold -= Math.min(q.gold, 100); return { name: c.name, say: `Pénzbírság! ${tn} legfeljebb száz aranyat veszít.` }; }
+        case 'gates': (R.mods.closedGates ||= []).push(o.target); return { name: c.name, say: `Zárt kapuk! ${tn} ebben a körben nem támadhat.` };
+        case 'embargo': (R.mods.embargo ||= []).push(o.target); return { name: c.name, say: `Embargó! ${tn} ebben a körben legfeljebb három katonát vehet.` };
+        case 'halfWalls': R.mods.halfWalls = true; return { name: c.name, say: 'Féláras falak! Ebben a körben minden fal fél áron épül.' };
+        case 'feast': R.mods.lootersFeast = true; return { name: c.name, say: 'Fosztogatók ünnepe! A bejutott katonák több zsákmányt visznek.' };
+        case 'mercy': setAll(E.sc_mercy(ps)); return { name: c.name, say: 'Királyi kegyelem! Mindenki visszakap két várpontot.' };
+      }
+    }
+
+    // ---------- kincstár ----------
+    endTreasury() {
+      const R = this.R, tr = R.tr; if (this.G.phase !== 'treasury') return;
+      if (tr.open) { tr.allOut = true; tr.close = tr.tick + 1; }   // mindenki kiszállt, mielőtt a kapu bezárult
+      tr.open = false;
+      const exits = Object.entries(tr.exits).filter(([, e]) => e.tick < tr.close);
+      const lastTick = exits.length ? Math.max(...exits.map(([, e]) => e.tick)) : -1;
+      for (const p of this.active()) {
+        const e = tr.exits[p.id];
+        const gain = e && e.tick < tr.close ? e.gain : 0;
+        p.gold += gain; p.stats.treasury += gain; p.stats.bestExit = Math.max(p.stats.bestExit, gain);
+        R.ctx[p.id] = { ...(R.ctx[p.id] || {}), tr: { gain, risk: e ? e.risk : 1, stuck: !e, lastExit: !!e && e.tick === lastTick && gain > 0, tick: e?.tick } };
+      }
+      // kincstári tippek
+      const ex = Object.entries(tr.exits);
+      const firstTick = ex.length ? Math.min(...ex.map(([, e]) => e.tick)) : null;
+      const first = firstTick == null ? [] : ex.filter(([, e]) => e.tick === firstTick).map(([id]) => id);
+      const maxGain = Math.max(0, ...this.active().map(p => R.ctx[p.id].tr.gain));
+      const most = maxGain > 0 ? this.active().filter(p => R.ctx[p.id].tr.gain === maxGain).map(p => p.id) : [];
+      this.scoreTips([first, most]);
+      const stuck = this.active().filter(p => R.ctx[p.id].tr.stuck).map(p => p.name);
+      this.say(`${tr.allOut ? 'Mindenki kiszállt, a kincstár kiürült!' : `Bezárult a kapu a ${tr.close * 4}. másodpercnél!`} ${stuck.length ? 'Bent ragadt: ' + stuck.join(', ') + '.' : 'Mindenki időben kiszállt.'} ${most.length ? 'A legtöbbet ' + most.map(id => this.name(id)).join(' és ') + ' vitte haza: ' + maxGain + ' aranyat.' : ''}`);
+      this.enter('treasury_result');
+    }
+    scoreTaxTips() {
+      const R = this.R, pay = R.taxPay, ids = this.active().map(p => p.id);
+      const mx = Math.max(...ids.map(i => pay[i] || 0)), mn = Math.min(...ids.map(i => pay[i] || 0));
+      const most = ids.filter(i => (pay[i] || 0) === mx);
+      const second = this.G.round >= 3 ? ids.filter(i => (pay[i] || 0) === 0) : ids.filter(i => (pay[i] || 0) === mn);
+      this.scoreTips([most, second]);
+    }
+    scoreTips(correctSets) { // correctSets: [ids helyes az 1. kérdésre, ids a 2.-ra]; üres = érvénytelen
+      const R = this.R; R.tipCorrect = correctSets;
+      for (const p of this.active()) {
+        let tips = R.tips[p.id];
+        if (!tips && p.isBot) tips = [this.r.pick(this.active().filter(q => q.id !== p.id)).id, this.r.pick(this.active().filter(q => q.id !== p.id)).id];
+        let n = 0;
+        (tips || []).forEach((t, i) => { if (t && correctSets[i]?.length && correctSets[i].length < this.active().length && correctSets[i].includes(t)) n++; });
+        p.gold += 25 * n; p.vp += this.cfg.vp.tip * n;
+        R.ctx[p.id] = { ...(R.ctx[p.id] || {}), tipsCorrect: n };
+        R.priv[p.id] = { ...(R.priv[p.id] || {}), tipsCorrect: n };
+      }
+    }
+
+    // ---------- haditervezés -> ostrom ----------
+    prices() {
+      const c = this.cfg, R = this.R, add = R.mods.strike ? 20 : 0, h = R.mods.halfWalls ? .5 : 1;
+      return { archer: c.archerCost + add, sword: c.swordCost + add, fence: Math.round(c.fenceCost * h), stone: Math.round(c.stoneCost * h), upgrade: Math.round(c.upgradeCost * h) };
+    }
+    wallCost(from, to, pr) { if (to <= from) return 0; if (from === 0 && to === 1) return pr.fence; if (from === 0 && to === 2) return pr.stone; return pr.upgrade; }
+    sanitizePlan(p, raw) {
+      const R = this.R, pr = this.prices(), G = this.G;
+      const plan = raw || {};
+      let ba = Math.max(0, plan.buy?.a | 0), bs = Math.max(0, plan.buy?.s | 0);
+      const free = R.freeUnits[p.id] || 0;
+      let fa = Math.min(free, Math.max(0, plan.free?.a | 0)), fs = Math.min(free - fa, Math.max(0, plan.free?.s | 0));
+      if (fa + fs < free) fs += free - fa - fs;                 // az ingyen katonát nem lehet elveszíteni: alapból kardos
+      if ((R.mods.embargo || []).includes(p.id)) { while (ba + bs > 3) { if (ba >= bs) ba--; else bs--; } }
+      const walls = p.walls.map((w, i) => Math.max(w, Math.min(2, (plan.walls?.[i] ?? w) | 0)));
+      const cost = () => ba * pr.archer + bs * pr.sword + walls.reduce((x, w, i) => x + this.wallCost(p.walls[i], w, pr), 0);
+      while (cost() > p.gold && (ba + bs) > 0) { if (ba >= bs) ba--; else bs--; }
+      for (let i = 3; i >= 0 && cost() > p.gold; i--) walls[i] = p.walls[i];
+      const totA = p.a + ba + fa, totS = p.s + bs + fs;
+      // támadás
+      let atk = null;
+      if (G.round >= this.cfg.pvpFromRound && plan.atk && plan.atk.target && plan.atk.target !== p.id && this.P(plan.atk.target)) {
+        let a = Math.max(0, plan.atk.a | 0), s = Math.max(0, plan.atk.s | 0);
+        a = Math.min(a, totA); s = Math.min(s, totS);
+        while (a + s > this.cfg.maxSendPerPlayer) { if (a >= s) a--; else s--; }
+        if (a + s > 0) atk = { target: plan.atk.target, side: Math.max(0, Math.min(3, plan.atk.side | 0)), a, s };
+      }
+      // védők: amit kért, a maradékot egyenletesen
+      let remA = totA - (atk ? atk.a : 0), remS = totS - (atk ? atk.s : 0);
+      const def = [0, 1, 2, 3].map(i => {
+        const a = Math.min(remA, Math.max(0, plan.def?.[i]?.a | 0)); remA -= a;
+        const s = Math.min(remS, Math.max(0, plan.def?.[i]?.s | 0)); remS -= s;
+        return { a, s };
+      });
+      for (let k = 0; remA > 0; k++, remA--) def[k % 4].a++;
+      for (let k = 0; remS > 0; k++, remS--) def[(k + 2) % 4].s++;
+      return { buy: { a: ba, s: bs }, free: { a: fa, s: fs }, walls, cost: cost(), def, atk, reserveSide: Math.max(0, Math.min(3, plan.reserveSide | 0)) };
+    }
+    runSiege() {
+      const G = this.G, R = this.R;
+      const final = {};
+      for (const p of this.active()) {
+        if (p.isBot && !R.plans[p.id]) R.plans[p.id] = this.botPlan(p);
+        const sp = this.sanitizePlan(p, R.plans[p.id]);
+        final[p.id] = sp;
+        p.gold -= sp.cost; p.walls = sp.walls; p.a += sp.buy.a + sp.free.a; p.s += sp.buy.s + sp.free.s;
+      }
+      R.finalPlans = final;
+      R.armyStart = {}; this.active().forEach(p => R.armyStart[p.id] = p.a + p.s);
+      R.pre = {}; this.active().forEach(p => R.pre[p.id] = { gold: p.gold, hp: p.hp, vp: p.vp, a: p.a, s: p.s, walls: p.walls.slice() });
+      R.rankBefore = this.ranks(); R.leaderBefore = this.active().filter(p => R.rankBefore[p.id] === 1).map(p => p.id);
+      const res = E.resolveSiege(this.active(), final, R.ai, G.round, this.r, this.cfg, { closedGates: R.mods.closedGates || [], lootersFeast: R.mods.lootersFeast, tiers: R.tiers });
+      res.players.forEach(q => { const p = this.P(q.id); Object.assign(p, { gold: q.gold, hp: q.hp, walls: q.walls, a: q.a, s: q.s, vp: q.vp }); });
+      R.siege = res;
+      // statisztika + küldetés-kontextus
+      for (const p of this.active()) {
+        const rr = res.results[p.id], sp = final[p.id];
+        p.stats.loot += rr.lootGain; p.stats.lootLost += rr.lootLost; p.stats.kills += rr.kills; if (rr.noBreach) p.stats.held++;
+        const enemies = rr.sides.reduce((x, f) => x + f.log.start.ai.a + f.log.start.ai.s + f.log.start.hum.length, 0);
+        const sidesAttacked = rr.sides.filter(f => f.log.start.ai.a + f.log.start.ai.s + f.log.start.hum.length > 0).length;
+        const archerKills = rr.sides.reduce((x, f) => x + f.rangedKills, 0);
+        const archerLoss = rr.sides.reduce((x, f) => x + f.log.start.def.a - f.def.a, 0);
+        const hitLeader = R.leaderBefore.some(l => l !== p.id && (res.results[l].raidedBy[p.id] || 0) > 0);
+        R.ctx[p.id] = { ...(R.ctx[p.id] || {}), noBreach: rr.noBreach, aiTotal: R.ai[p.id].total, enemies, sidesAttacked, archerKills, archerLoss,
+          sentSurvivors: rr.sentSurvivors, lootGain: rr.lootGain, defLeft: rr.keep.a + rr.keep.s, noWalls: sp.walls.every(w => w === 0),
+          noArchers: sp.def.every(d => d.a === 0) && (!sp.atk || sp.atk.a === 0), sentTotal: sp.atk ? sp.atk.a + sp.atk.s : 0, armyStart: R.armyStart[p.id], hitLeader };
+      }
+    }
+    announceResults() {
+      const G = this.G, R = this.R, res = R.siege, lines = [];
+      // küldetések
+      R.missionResults = {};
+      for (const p of this.active()) {
+        const mid = R.missionAct[p.id] ?? (p.isBot ? R.botMission?.[p.id] : null); if (!mid) continue;
+        const m = MISSION_BY_ID[mid];
+        const c = { ...R.ctx[p.id], tax: R.ev === 'tax' ? { paid: R.taxPay[p.id] || 0, perCap: R.perCap, success: R.taxResult?.success } : null };
+        const ok = !!m.check(c);
+        p.hand = p.hand.filter(x => x !== mid);
+        if (ok) { p.gold += m.gold; p.vp += this.cfg.vp.mission; p.missionsDone.push(mid); }
+        R.missionResults[p.id] = { id: mid, name: m.name, ok, gold: m.gold };
+      }
+      const held = this.active().filter(p => res.results[p.id].noBreach).map(p => p.name);
+      const fell = this.active().filter(p => !res.results[p.id].noBreach);
+      const QUIPS = ['A várkapitány ma nyugodtan eheti a bejglit!', 'A falak kitartottak, mint a nagymama mákos töltelékje.', 'Az ostromlók hazamehetnek forralt borozni.', 'Ma senki nem jutott a mézeskalácshoz.'];
+      if (held.length) lines.push(`${held.join(', ')} megvédte a várát. ${this.r.pick(QUIPS)}`);
+      for (const p of fell) {
+        const rr = res.results[p.id];
+        const robbers = res.announcements.filter(a => a.type === 'rob' && a.from === p.id);
+        let t = `${p.name} várába ${rr.breached} ellenség tört be`;
+        if (robbers.length) t += ', ' + robbers.map(a => `${this.name(a.by)} ${a.gold} aranyat rabolt tőle`).join(', ');
+        else if (rr.lootLost) t += `, a gépi rablók ${rr.lootLost} aranyat vittek el`;
+        lines.push(t + '.');
+      }
+      // jóslatok: ki szenvedte el a legtöbb betörést?
+      const maxB = Math.max(...this.active().map(p => res.results[p.id].breached));
+      R.prophecyHits = [];
+      if (maxB > 0) for (const [id, t] of Object.entries(R.prophecy)) if (t && res.results[t]?.breached === maxB && this.P(id)) { this.P(id).gold += 10; R.prophecyHits.push(id); R.priv[id] = { ...(R.priv[id] || {}), prophecyHit: true }; }
+      const done = this.active().filter(p => R.missionResults[p.id]?.ok);
+      if (done.length) lines.push(`Küldetést teljesített: ${done.map(p => p.name).join(', ')}.`);
+      const rk = this.ranks(); const lead = this.active().filter(p => rk[p.id] === 1);
+      lines.push(`Az élen: ${lead.map(p => p.name).join(' és ')}, ${lead[0].vp} győzelmi ponttal.`);
+      G.ann = lines;
+      G.history.push({ round: G.round, lines, robs: res.announcements.filter(a => a.type === 'rob') });
+      this.say(lines.join(' '));
+    }
+    finalize() {
+      const G = this.G;
+      for (const p of this.active()) { p.finalHpVp = p.hp * this.cfg.vp.hp; p.finalGoldVp = Math.floor(p.gold / this.cfg.goldPerVp); p.vpBeforeFinal = p.vp; p.vp += p.finalHpVp + p.finalGoldVp; }
+      const order = this.active().slice().sort((a, b) => b.vp - a.vp || b.gold - a.gold);
+      G.final = order.map(p => ({ id: p.id, vp: p.vp, hpVp: p.finalHpVp, goldVp: p.finalGoldVp, gold: p.gold, hp: p.hp, missions: p.missionsDone.length }));
+      const best = (f, label, unit) => { const m = Math.max(...this.active().map(f)); if (m <= 0) return null; return { label, who: this.active().filter(p => f(p) === m).map(p => p.name), value: m + unit }; };
+      G.awards = [best(p => p.stats.loot, 'Legnagyobb fosztogató', ' G'), best(p => p.stats.taxPaid, 'A király kedvence (legtöbb adó)', ' G'),
+        best(p => p.stats.bestExit, 'Legvakmerőbb kincstári kiszálló', ' G'), best(p => p.missionsDone.length, 'Legtöbb teljesített küldetés', ''),
+        best(p => p.stats.held, 'Bevehetetlen vár (legtöbb megvédett ostrom)', ' kör')].filter(Boolean);
+      const w = order.filter(p => p.vp === order[0].vp && p.gold === order[0].gold);
+      this.say(`Vége a játéknak! A végeredményhez hozzáadtuk a megmaradt várpontokat és az aranyat is: minden ${this.cfg.goldPerVp} arany egy pont. A győztes: ${w.map(p => p.name).join(' és ')}, ${order[0].vp} ponttal! Gratulálunk!`);
+    }
+
+    // ---------- botok ----------
+    botsAct(phase) {
+      const R = this.R;
+      for (const p of this.active().filter(q => q.isBot)) {
+        if (phase === 'secret') {
+          const ok = p.hand.filter(id => this.canActivate(id));
+          (R.botMission ||= {})[p.id] = ok.length && this.r() < .6 ? this.r.pick(ok) : null;
+          if (R.offers[p.id]) { const o = R.offers[p.id]; o.decided = true; o.accept = this.r() < .6; }
+          if (R.offers[p.id]?.kind !== 'targeted') R.prophecy[p.id] = this.r.pick(this.active().filter(q => q.id !== p.id)).id;
+        }
+        if (phase === 'tips') R.tips[p.id] = [0, 1].map(() => this.r.pick(this.active().filter(q => q.id !== p.id)).id);
+        if (['tax', 'tips', 'planning', 'vote', 'mg_result', 'tax_result', 'treasury_result', 'results'].includes(phase)) R.ready.add(p.id);
+        if (phase === 'minigame') R.ready.add(p.id);
+      }
+    }
+    botPlan(p) {
+      const pr = this.prices(), n = Math.floor(p.gold * .7 / pr.archer);
+      const ba = Math.round(n * .5), bs = n - ba;
+      const walls = p.walls.slice(); if (this.G.round >= 2 && p.gold - n * pr.archer >= pr.fence) { const i = walls.indexOf(Math.min(...walls)); if (walls[i] === 0) walls[i] = 1; }
+      let atk = null;
+      const army = p.a + p.s + n;
+      if (this.G.round >= this.cfg.pvpFromRound && army >= 5 && this.r() < .5) {
+        const t = this.leaderId(p.id), k = Math.min(3, army - 3);
+        atk = { target: t, side: this.r.int(0, 3), a: 0, s: Math.min(k, p.s + bs) };
+      }
+      return { buy: { a: ba, s: bs }, walls, def: [], atk };
+    }
+
+    // ---------- nézetek ----------
+    // ostrom alatt az ostrom ELŐTTI állapot látszik, hogy az animáció ne lője le a poént
+    shown(p) { const pre = this.G.phase === 'siege' && this.R?.pre?.[p.id]; return pre ? { ...p, ...pre, walls: pre.walls } : p; }
+    publicView() {
+      const G = this.G, R = this.R, sp = G.players.map(p => this.shown(p)), rk = E.ranks(sp);
+      const v = {
+        phase: G.phase, speed: this.speed, round: G.round, maxRounds: G.maxRounds, bonusAsked: G.bonusAsked, deadline: G.deadline, phaseStart: G.phaseStart, serverNow: now(), narr: G.narr,
+        players: sp.map(p => ({ id: p.id, name: p.name, color: p.color, isBot: p.isBot, connected: p.connected, hp: p.hp, vp: p.vp, walls: p.walls,
+          army: p.a + p.s, tier: R?.tiers && G.phase === 'planning' ? R.tiers[p.id] : E.tier(p, this.cfg), rank: rk[p.id], ready: !!R?.ready?.has(p.id) })),
+        ann: G.ann, mg: R?.mg, ev: R?.ev, mgName: R ? MG[R.mg].name : null,
+      };
+      if (!R) return v;
+      if (['tax', 'tax_result', 'tips'].includes(G.phase) && R.ev === 'tax') v.tax = { target: R.taxTarget, perCap: R.perCap, fine: this.cfg.tax.fine[G.round - 1] || 120, ...(R.taxResult || {}) };
+      if (G.phase === 'tips') v.tipQs = R.tipQs;
+      if (G.phase === 'treasury' || G.phase === 'treasury_result') {
+        const tr = R.tr;
+        v.treasury = { open: tr.open, tick: tr.tick, pot: tr.tick * this.cfg.treasuryStep, nextRisk: this.cfg.treasuryP[tr.tick] ?? 1, nextTickAt: tr.nextTickAt,
+          exits: Object.entries(tr.exits).map(([id, e]) => ({ id, gain: e.tick < tr.close || tr.open ? e.gain : 0, tick: e.tick })),
+          inside: this.active().filter(p => tr.exits[p.id] == null).map(p => p.id), closedAt: tr.open ? null : tr.close, allOut: !!tr.allOut };
+      }
+      if (G.phase === 'council') v.effects = R.effects.map(e => ({ name: e.name, say: e.say }));
+      if (G.phase === 'vote_result') v.vote = R.voteCount && { ...R.voteCount, yes_: R.voteYes };
+      if (G.phase === 'draw' || (G.round === 5)) v.bonusPlan = G.bonusPlan && { mgName: MG[G.bonusPlan.mg].name, ev: G.bonusPlan.ev };
+      if (G.phase === 'final') { v.final = G.final; v.awards = G.awards; v.history = G.history; }
+      if (G.phase === 'results') v.robs = R.siege.announcements.filter(a => a.type === 'rob');
+      if (G.phase === 'planning') v.mods = { strike: !!R.mods.strike, halfWalls: !!R.mods.halfWalls };
+      return v;
+    }
+    privateView(pid) {
+      const G = this.G, R = this.R, p0 = this.P(pid); if (!p0) return null; const p = this.shown(p0);
+      const v = { you: { id: p.id, name: p.name, color: p.color, gold: p.gold, hp: p.hp, walls: p.walls, a: p.a, s: p.s, vp: p.vp, lastIncome: p.lastIncome,
+        hand: p.hand.map(id => ({ ...MISSION_BY_ID[id], check: undefined, usable: R ? this.canActivate(id) : false })), missionsDone: p.missionsDone.length } };
+      if (!R) return v;
+      v.priv = R.priv[pid] || {};
+      if (G.phase === 'secret') {
+        v.activeMission = R.missionAct[pid] ?? null;
+        const o = R.offers[pid];
+        if (o) { const c = this.cardDef(o); v.letter = { real: true, kind: o.kind, name: c.name, text: c.text, cost: c.cost, decided: o.decided, accept: o.accept, target: o.target, affordable: p.gold >= c.cost }; }
+        else if (G.round >= this.cfg.scFromRound) v.letter = { real: false, decided: R.decoy[pid] != null, accept: R.decoy[pid] ?? null };
+        if (v.letter && o?.kind !== 'targeted') v.prophecy = R.prophecy[pid] ?? null;
+      }
+      if (G.phase === 'minigame') v.mgResume = R.mgPartial[pid] || 0, v.mgSeed = R.mgSeed, v.mgStart = R.mgStart, v.mgSubmitted = R.mgScores[pid] != null, v.mgTarget = MG[R.mg].target, v.mgDuration = T.minigame * 1000 / this.speed;
+      if (G.phase === 'mg_result') v.mgRaw = R.mgScores[pid];
+      if (G.phase === 'tax') v.taxPaid = R.taxPay[pid] ?? null;
+      if (G.phase === 'tax_result') v.taxPaid = R.taxPay[pid];
+      if (G.phase === 'tips') v.myTips = R.tips[pid] || [null, null];
+      if (G.phase === 'treasury' || G.phase === 'treasury_result') v.myExit = R.tr.exits[pid] || null;
+      if (G.phase === 'council') v.councilMine = R.offers[pid] ? { accepted: !!R.offers[pid].accept } : null;
+      if (G.phase === 'planning') {
+        v.prices = this.prices(); v.freeUnits = R.freeUnits[pid] || 0; v.plan = R.plans[pid] || null;
+        v.embargo = (R.mods.embargo || []).includes(pid); v.gates = (R.mods.closedGates || []).includes(pid);
+        v.pvp = G.round >= this.cfg.pvpFromRound; v.maxSend = this.cfg.maxSendPerPlayer;
+        v.targets = this.active().filter(q => q.id !== pid).map(q => q.id);
+      }
+      if (G.phase === 'siege' || G.phase === 'results') {
+        const rr = R.siege.results[pid];
+        v.siege = { sides: rr.sides.map(f => f.log), breached: rr.breached, kills: rr.kills, lootLost: rr.lootLost, lootGain: rr.lootGain, interest: rr.interest,
+          vpGain: rr.vpGain, robbed: rr.robbed, raidedBy: rr.raidedBy, sentSurvivors: rr.sentSurvivors, sentLost: rr.sentLost, wallsDecayed: rr.wallsDecayed,
+          atk: R.finalPlans[pid].atk };
+        if (G.phase === 'results') v.mission = R.missionResults?.[pid] || null;
+      }
+      if (G.phase === 'vote') v.myVote = R.votes[pid] ?? null;
+      return v;
+    }
+    // ---------- mentés / visszaállítás (a tablet frissítése ne vigye el a játékot) ----------
+    save() {
+      const R = this.R && { ...this.R, ready: [...(this.R.ready || [])] };
+      return JSON.stringify({ v: 1, G: this.G, R, seed: this.seed, rng: this.r.getState(), narrSeq: this.narrSeq, councilTable: this.councilTable, speed: this.speed });
+    }
+    static restore(json, opts = {}) {
+      const d = JSON.parse(json); if (d.v !== 1) return null;
+      const gm = new GameMaster({ ...opts, seed: d.seed, speed: d.speed });
+      gm.r.setState(d.rng); gm.G = d.G; gm.narrSeq = d.narrSeq; gm.councilTable = d.councilTable;
+      gm.R = d.R && { ...d.R, ready: new Set(d.R.ready) };
+      return gm;
+    }
+  }
+
+  root.Korona = { GameMaster, COLORS, SIDES, MG, MISSIONS, COUNCIL, T };
+})(typeof window !== 'undefined' ? window : globalThis);

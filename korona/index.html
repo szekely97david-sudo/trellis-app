@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1020"><title>A Korona Ára</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<div class="topbar" id="top" style="display:none"></div>
+<div class="phone" id="app"><h2 class="center" style="margin-top:40vh">Kapcsolódás…</h2></div>
+<div class="actionbar" id="bar" style="display:none"><div class="in" id="barin"></div></div>
+<script src="engine.js"></script><script src="game.js"></script><script src="firebase-config.js"></script><script src="net.js"></script><script src="minigames.js"></script>
+<script>
+'use strict';
+const qs = new URLSearchParams(location.search);
+const room = (qs.get('room') || '').toUpperCase();
+const token = KoronaNet.getToken(room);
+const net = KoronaNet.open(room, 'phone');
+const C = Korona.COLORS, SIDES = Korona.SIDES, SHORT = ['É', 'K', 'D', 'Ny'], WALLN = ['nincs fal', 'fakerítés', 'kőfal'], WALLI = ['—', '🪵', '🧱'];
+let pub = null, priv = null, offset = 0, lastKey = '', mgStop = null, draft = null, sendT = null, siegeIv = null, siegeStage = -1, joinName = '', joinColor = null, taxAmt = null, toastT = null;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const send = a => net.send(token, a);
+const P = id => pub.players.find(p => p.id === id);
+const col = id => C[P(id)?.color ?? 0];
+// név: színes jelvény + világos szöveg (jól olvasható minden színnél)
+const pn = id => { const p = P(id); return p ? `<span class="chip" style="background:${C[p.color].hex}26;box-shadow:inset 0 0 0 2px ${C[p.color].hex}"><span>${C[p.color].icon}</span>${esc(p.name)}</span>` : '?'; };
+const pick = (id, sel, on) => { const p = P(id); return `<button class="choice ${sel ? 'sel' : ''}" style="border-left-color:${C[p.color].hex}" onclick="${on}"><span>${C[p.color].icon}</span><span class="cn">${esc(p.name)}</span><span class="tick">✔</span></button>`; };
+const others = () => pub.players.filter(p => p.id !== priv.you.id);
+const hearts = n => '❤️'.repeat(Math.max(0, Math.min(n, 10))) + '🖤'.repeat(Math.max(0, 10 - n));
+const now = () => Date.now() + offset;
+net.onState(token, (p, v) => { pub = p; priv = v; offset = p.serverNow - Date.now(); render(); });
+send({ type: 'hello' });
+const helloIv = setInterval(() => { if (!pub) send({ type: 'hello' }); else clearInterval(helloIv); }, 1500);
+setInterval(() => { if (priv) send({ type: 'ping' }); }, 5000);
+setInterval(tickTimer, 250);
+function keepAwake() { if (document.visibilityState === 'visible' && navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); }
+keepAwake(); document.addEventListener('visibilitychange', keepAwake);
+
+const PHASE = { lobby: 'Várakozás', intro: 'Bevezető', secret: '🤫 Titkos fázis', mg_intro: '🎮 Minijáték', minigame: '🎮 Minijáték', mg_result: '🎮 Eredmény',
+  tax: '👑 Királyi adó', tax_result: '👑 Királyi adó', tips: '🔮 Tippelés', treasury: '💰 Kincstár', treasury_result: '💰 Kincstár', council: '🕯️ Árnyéktanács',
+  planning: '🛡️ Haditervezés', siege: '⚔️ Ostrom', results: '📜 Eredmények', vote: '🎲 Ráadáskör?', vote_result: '🎲 Ráadáskör?', draw: '🎲 Sorsolás', final: '🏆 Végeredmény' };
+
+// ---------- fejléc, időzítő ----------
+function remaining() { return pub?.deadline ? Math.max(0, (pub.deadline - now()) / 1000) : null; }
+function tickTimer() {
+  const el = $('#tmr'), bar = $('#tbar'); if (!el || !pub) return;
+  if (pub.phase === 'treasury' && pub.treasury) { const s = Math.max(0, (pub.treasury.nextTickAt - now()) / 1000); el.textContent = '+20 G · ' + s.toFixed(1) + ' mp'; el.className = 'timer'; if (bar) bar.style.display = 'none'; return; }
+  // a minijátéknak saját órája van, ott a fejlécben nem mutatunk másodikat
+  const s = pub.phase === 'minigame' ? null : remaining(); if (s == null) { el.textContent = ''; if (bar) bar.style.display = 'none'; return; }
+  el.textContent = Math.ceil(s) + ' mp'; el.className = 'timer' + (s <= 5 ? ' low' : '');
+  if (bar && pub.phaseStart) { const tot = (pub.deadline - pub.phaseStart) / 1000; bar.style.display = ''; bar.className = 'tbar' + (s <= 5 ? ' low' : ''); bar.firstChild.style.width = Math.max(0, Math.min(100, s / tot * 100)) + '%'; }
+}
+function topbar() {
+  const t = $('#top'); if (!priv) { t.style.display = 'none'; return; }
+  const y = priv.you, c = C[y.color]; t.style.display = '';
+  const rd = pub.round ? (pub.round === 5 ? 'Ráadás · ' : pub.round + '. kör · ') : '';
+  t.innerHTML = `<div class="r1"><span class="me"><span class="avatar" style="--c:${c.hex};width:34px;height:34px;font-size:18px;background:${c.hex}33">${c.icon}</span><span class="nm">${esc(y.name)}</span></span>
+    <span class="stat gold">💰 ${pub.phase === 'planning' && draft ? y.gold - dCost() : y.gold}</span><span class="stat">❤️ ${y.hp}</span><span class="stat">⭐ ${y.vp}</span></div>
+    <div class="r2"><span class="phase">${rd}${PHASE[pub.phase] || ''}</span><span class="timer" id="tmr"></span></div><div class="tbar" id="tbar"><i></i></div>`;
+  tickTimer();
+}
+// alsó, rögzített gombsor
+function bar(html) { const b = $('#bar'); if (!html) { b.style.display = 'none'; return; } b.style.display = ''; $('#barin').innerHTML = html; }
+function readyBar(label = 'Tovább ▶') { const me = P(priv.you.id); return me?.ready ? `<div class="waiting grow">✔ Kész — várunk a többiekre</div>` : `<button class="big primary" onclick="send({type:'ready'})">${label}</button>`; }
+const todo = (ico, text, done) => `<div class="todo ${done ? 'done' : ''}"><span class="ico">${ico}</span><span>${text}</span></div>`;
+function toast(msg) { const el = $('#toast'); if (!el) return; el.textContent = msg; el.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { if ($('#toast')) $('#toast').style.opacity = 0; }, 2600); }
+
+function render() {
+  topbar();
+  const app = $('#app');
+  if (!priv) {
+    bar(null);
+    if (pub.phase !== 'lobby') { app.innerHTML = '<div class="card center" style="margin-top:30px"><h2>A játék már elindult</h2><p class="muted">Erről a telefonról nem csatlakoztál. Ha korábban igen, nyisd meg ugyanabban a böngészőben.</p></div>'; return; }
+    return renderJoin(app);
+  }
+  const key = pub.phase + ':' + pub.round;
+  const changed = key !== lastKey;
+  if (changed) { if (mgStop) { mgStop(); mgStop = null; } if (siegeIv) { clearInterval(siegeIv); siegeIv = null; } siegeStage = -1; lastKey = key; taxAmt = null; if (pub.phase !== 'planning') draft = null; window.scrollTo(0, 0); }
+  if (pub.phase === 'minigame') { bar(null); if (changed) startMinigame(app); return; }
+  if (pub.phase === 'planning') { if (changed || !draft) initDraft(); return renderPlanning(app); }
+  if (pub.phase === 'siege') { bar(null); if (changed) startSiege(app); return; }
+  const v = VIEWS[pub.phase]; const out = v ? v() : { html: `<p>${pub.phase}</p>` };
+  app.innerHTML = out.html; bar(out.bar || null);
+}
+
+// ---------- csatlakozás ----------
+function renderJoin(app) {
+  if (!$('#jname')) {
+    app.innerHTML = `<div class="center" style="margin-top:18px"><div style="font-size:64px">👑</div><h1 style="font-size:38px;color:var(--gold)">A Korona Ára</h1><p class="muted">Karácsonyi várharc · szoba: <b>${esc(room)}</b></p></div>
+      <div class="card"><h3>1. Írd be a neved</h3><input id="jname" maxlength="14" placeholder="pl. Dóra" autocomplete="off" enterkeyhint="done">
+      <h3 style="margin-top:16px">2. Válassz színt</h3><div class="colorpick" id="jcolors"></div>
+      <p class="center" id="jcname" style="font-weight:800"></p></div><div id="jlist"></div>`;
+    $('#jname').oninput = e => { joinName = e.target.value; const b = $('#jgo'); if (b) b.disabled = !joinName.trim(); };
+  }
+  const taken = new Set(pub.players.map(p => p.color));
+  if (joinColor == null || taken.has(joinColor)) joinColor = [0, 1, 2, 3, 4, 5, 6, 7].find(c => !taken.has(c));
+  $('#jcolors').innerHTML = C.map((c, i) => `<button ${taken.has(i) ? 'disabled' : ''} class="${i === joinColor ? 'sel' : ''}" style="background:${c.hex}" onclick="joinColor=${i};renderJoin($('#app'))" aria-label="${c.name}">${c.icon}</button>`).join('');
+  $('#jcname').textContent = joinColor != null ? C[joinColor].icon + ' ' + C[joinColor].name : '';
+  $('#jlist').innerHTML = pub.players.length ? `<div class="card"><b>Bent vannak (${pub.players.length}/8):</b><div class="row wrap" style="margin-top:8px">${pub.players.map(p => pn(p.id)).join('')}</div></div>` : '';
+  bar(`<button class="big primary" id="jgo" ${joinName.trim() ? '' : 'disabled'} onclick="doJoin()">Belépek ▶</button>`);
+}
+function doJoin() { if (!joinName.trim()) { $('#jname').focus(); $('#jname').classList.add('shake'); setTimeout(() => $('#jname')?.classList.remove('shake'), 1000); return; } send({ type: 'join', name: joinName, color: joinColor }); }
+
+// ---------- egyszerű nézetek: {html, bar} ----------
+const VIEWS = {
+  lobby: () => ({ html: `<div class="card center pop" style="margin-top:24px"><div style="font-size:60px">🎉</div><h2>Bent vagy!</h2><p>Várjuk, hogy a játékvezető elindítsa a játékot.</p></div>
+    <div class="card"><b>Játékosok (${pub.players.length}/8)</b><div class="row wrap" style="margin-top:8px">${pub.players.map(p => pn(p.id)).join('')}</div></div>` }),
+  intro: () => ({ html: `<div class="card center" style="margin-top:30px"><div style="font-size:70px">👑</div><h2>Figyeljetek a tabletre!</h2><p class="muted">A narrátor elmondja a szabályokat.</p></div>` }),
+  secret: () => secretView(),
+  mg_intro: () => ({ html: `${todo('👂', 'Hallgasd a narrátort, mindjárt indul!')}<div class="card center"><h1>🎮 ${esc(pub.mgName)}</h1><p style="font-size:20px">${esc(Korona.MG[pub.mg].intro)}</p></div>` }),
+  mg_result: () => ({ html: `<div class="card center pop"><p class="muted">Jutalmad</p><div class="big-num">+${priv.you.lastIncome} 💰</div><p>${priv.mgRaw ?? 0} pontot értél el.</p></div>`, bar: readyBar() }),
+  tax: () => taxView(),
+  tax_result: () => {
+    const t = pub.tax, loss = priv.priv.taxLoss ?? 0, paid = priv.taxPaid ?? 0;
+    return { html: `<div class="card center pop"><div style="font-size:60px">${t.success ? '✅' : '❌'}</div><h1>${t.success ? 'Összegyűlt!' : 'Elbukott!'}</h1><div class="big-num" style="font-size:44px">${t.sum} / ${t.target} G</div>
+      <p>Te <b>${paid} G</b>-t fizettél.${!t.success && loss > paid ? ` A király még <b class="red">${loss - paid} G</b>-t behajtott.` : ''}</p>
+      ${t.success ? '<p class="green"><b>🎁 A haditervezésnél kapsz egy ingyen katonát!</b></p>' : ''}</div>`, bar: readyBar() };
+  },
+  tips: () => tipsView(),
+  treasury: () => treasuryView(),
+  treasury_result: () => treasuryView(),
+  council: () => ({ html: `${todo('📺', 'Nézd a tabletet: mit döntött az Árnyéktanács?')}<div class="card center"><div style="font-size:56px">🕯️</div><h2>Az Árnyéktanács</h2>
+     ${(pub.effects || []).length ? pub.effects.map(e => `<div class="card gold fadein" style="text-align:left"><h3>${esc(e.name)}</h3><p>${esc(e.say)}</p></div>`).join('') : '<p>Ebben a körben csend volt.</p>'}</div>` }),
+  results: () => resultsView(),
+  vote: () => ({ html: `${todo('🗳️', 'Szavazz: legyen ráadáskör?', priv.myVote != null)}<div class="card center"><div style="font-size:60px">🎲</div><h2>Játsszunk még egy kört?</h2><p>A pénz és a sereg megmarad, a végén az arany is pontot ér.</p>
+     <div class="grid2" style="margin-top:12px"><button class="big ${priv.myVote === true ? 'sel' : ''}" onclick="send({type:'vote',yes:true})">👍 Igen</button>
+     <button class="big ${priv.myVote === false ? 'sel' : ''}" onclick="send({type:'vote',yes:false})">👎 Nem</button></div></div>` }),
+  vote_result: () => ({ html: `<div class="card center pop"><div style="font-size:60px">${pub.vote.yes_ ? '🎉' : '🏁'}</div><h1>${pub.vote.yes_ ? 'Ráadáskör!' : 'Vége a játéknak'}</h1><p>${pub.vote.yes} igen (kellett: ${pub.vote.need})</p></div>` }),
+  draw: () => ({ html: `<div class="card center pop"><div style="font-size:60px">🎲</div><h1>Sorsolás</h1><h2>🎮 ${esc(pub.bonusPlan.mgName)}</h2><h2>${pub.bonusPlan.ev === 'tax' ? '👑 Királyi adó' : '💰 Királyi kincstár'}</h2></div>` }),
+  final: () => finalView(),
+};
+
+// ---------- titkos fázis ----------
+function missionCard(m, active) {
+  return `<div class="mission ${active ? 'on' : ''}"><div class="row between"><b style="font-size:19px">${active ? '✔ ' : ''}${esc(m.name)}</b><span class="reward">+${m.gold} G · +15 ⭐</span></div><p>${esc(m.text)}</p>
+    ${m.usable ? `<button style="width:100%" class="${active ? 'sel' : ''}" onclick="send({type:'activate',card:${active ? 'null' : `'${m.id}'`}})">${active ? '✔ Ezt választottam (visszavonom)' : 'Ezt aktiválom'}</button>` : '<p class="muted small">Ebben a körben nem aktiválható.</p>'}</div>`;
+}
+function secretView() {
+  const L = priv.letter, hand = priv.you.hand;
+  let letter = '';
+  if (L) {
+    // a valódi és az ál-levél ugyanúgy néz ki: pergamen, két gomb, alatta egy játékosválasztó
+    const real = L.real, targeted = real && L.kind === 'targeted';
+    const title = real ? L.name : 'A király hűségesküje', text = real ? L.text : 'A király hűségesküt kér tőled erre a körre. Elfogadod?';
+    const cost = real ? L.cost : 0, can = real ? L.affordable : true;
+    const act = acc => real ? `send({type:'offer',accept:${acc},target:${L.target ? `'${L.target}'` : 'null'}})` : `send({type:'decoy',accept:${acc}})`;
+    const note = real ? (L.kind === 'positive' ? 'elutasítottnak számít' : targeted ? 'elfogadottnak számít (célpont: az élen álló)' : 'elfogadottnak számít') : 'elfogadottnak számít';
+    letter = `<div class="letter" style="margin-top:22px"><div class="seal">👑</div><p class="small" style="margin:0;letter-spacing:.1em">📜 TITKOS LEVÉL</p><h2>${esc(title)}</h2><p style="font-size:19px">${esc(text)}</p>
+      <p>Ára: <b>${cost} G</b>${can ? '' : ' — <b style="color:#a01010">nincs rá elég pénzed</b>'}</p>
+      <div class="grid2"><button class="${L.decided && L.accept ? 'sel' : ''}" ${can ? '' : 'disabled'} onclick="${act(true)}">Elfogadom</button>
+      <button class="${L.decided && L.accept === false ? 'sel' : ''}" onclick="${act(false)}">Elutasítom</button></div>
+      <p class="muted small">Ha nem döntesz, ${note}.</p></div>`;
+    const sel = targeted ? L.target : priv.prophecy;
+    const onPick = id => targeted ? `send({type:'offer',accept:${L.decided ? !!L.accept : true},target:'${id}'})` : `send({type:'prophecy',target:'${id}'})`;
+    letter += `<div class="card"><h3>${targeted ? '🎯 Kire vonatkozzon?' : '🔮 Jóslat: kinek a várába törnek be a legtöbben? (+10 G)'}</h3>
+      <div class="grid2">${others().map(p => pick(p.id, sel === p.id, onPick(p.id))).join('')}</div></div>`;
+  }
+  const act = priv.activeMission;
+  return { html: `${todo('🤫', 'Takard el a telefonod' + (L ? '! Döntsd el a levelet,' : ',') + ' és válassz küldetést, ha szeretnél.')}${letter}
+    <div class="section-h">📜 Küldetéskártyáid <span class="muted small" style="font-family:system-ui">(egyet aktiválhatsz)</span></div>
+    ${hand.length ? hand.map(m => missionCard(m, act === m.id)).join('') : '<p class="muted">Nincs kártyád.</p>'}
+    <p class="small center hint-box">A fázis mindenkinek ugyanannyi ideig tart, akkor is, ha már döntöttél.</p>` };
+}
+
+// ---------- adó, tipp, kincstár ----------
+function taxView() {
+  const t = pub.tax, g = priv.you.gold;
+  if (taxAmt == null) taxAmt = priv.taxPaid ?? Math.min(g, t.perCap);
+  const q = (v, l) => `<button class="${taxAmt === Math.min(v, g) ? 'sel' : ''}" onclick="taxAmt=${Math.min(v, g)};render()">${l}</button>`;
+  const sent = priv.taxPaid;
+  return { html: `${todo('🤝', 'Beszéljétek meg, aztán fizess titokban!', sent != null)}
+    <div class="card center"><h2>👑 Királyi adó</h2><p>A király <b>${t.target} G</b>-t kér összesen (fejenként <b>${t.perCap}</b>).</p>
+    <div class="grid2 small" style="text-align:left;margin:10px 0"><div class="card rulebox ok">✅ <b>Ha összegyűlik:</b><br>mindenki kap egy ingyen katonát.</div>
+    <div class="card rulebox no">❌ <b>Ha elbukik:</b><br>a király mindenkitől <b>${t.fine} G</b>-ig kiegészíti a befizetést.</div></div>
+    <div class="row" style="justify-content:center;gap:10px;margin:8px 0"><button style="min-width:96px" ${taxAmt <= 0 ? 'disabled' : ''} onclick="taxAmt=Math.max(0,taxAmt-10);render()">−10 G</button>
+      <div class="big-num" style="min-width:120px;font-size:50px;white-space:nowrap">${taxAmt} G</div><button style="min-width:96px" ${taxAmt >= g ? 'disabled' : ''} onclick="taxAmt=Math.min(${g},taxAmt+10);render()">+10 G</button></div>
+    <div class="grid3">${q(0, '0')}${q(t.perCap, t.perCap + ' (kvóta)')}${q(g, 'Mind: ' + g)}</div>
+    ${sent != null ? `<p class="green" style="margin-top:12px"><b>✔ Elküldve: ${sent} G</b>${sent !== taxAmt ? ' — a mostani összeg még nincs elküldve!' : ' (még módosíthatod)'}</p>` : ''}</div>`,
+    bar: sent === taxAmt ? `<button class="big good" onclick="send({type:'tax',amount:taxAmt})">✔ Befizetve: ${sent} G</button>`
+      : `<button class="big primary" onclick="send({type:'tax',amount:taxAmt})">🤫 ${sent != null ? 'Módosítom: ' : 'Befizetek '}${taxAmt} G${sent != null ? '' : '-t'}</button>` };
+}
+function tipsView() {
+  const my = priv.myTips || [null, null], n = my.filter(Boolean).length;
+  return { html: `${todo('🔮', `Tippelj mindkét kérdésre! (${n}/2) Helyes tipp: +25 G és +5 ⭐`, n === 2)}` + pub.tipQs.map((q, i) => `<div class="card"><h3>${i + 1}. ${esc(q)}</h3>
+    <div class="grid2">${others().map(p => pick(p.id, my[i] === p.id, `send({type:'tip',q:${i},target:'${p.id}'})`)).join('')}</div></div>`).join(''), bar: readyBar('Kész ✔') };
+}
+function treasuryView() {
+  const t = pub.treasury, me = priv.myExit, done = pub.phase === 'treasury_result';
+  const myGain = me ? (t.open || me.tick < t.closedAt ? me.gain : 0) : 0;
+  const status = me ? `<div class="card center pop" style="border-color:var(--green)"><h2 class="green">✔ Kiszálltál</h2><div class="big-num">${myGain} G</div></div>`
+    : t.open ? '' : `<div class="card center pop" style="border-color:var(--red)"><h2 class="red">😱 Bent ragadtál</h2><div class="big-num" style="color:var(--red2)">0 G</div></div>`;
+  return { html: `${t.open && !me ? todo('🏃', 'Szállj ki időben! Ha bezárul a kapu, mindent elveszítesz.') : ''}
+    <div class="card center"><p class="muted" style="margin:0">A ládában</p><div class="pot">${t.pot} G</div>
+    ${t.open ? `<p style="font-size:20px">Bezárás esélye a következő ütemben: <b class="${t.nextRisk > .25 ? 'red' : 'gold'}">${Math.round(t.nextRisk * 100)}%</b></p><div class="riskbar"><i style="width:${Math.max(3, Math.round(t.nextRisk * 100))}%;background:${t.nextRisk <= .15 ? 'var(--green)' : t.nextRisk <= .3 ? 'var(--gold)' : 'var(--red)'}"></i></div>`
+      : `<h2>${t.allOut ? '🏁 Mindenki kiszállt' : '🔒 Bezárult a kapu!'}</h2>`}</div>${status}
+    <p class="center muted">Kiszállt: ${t.exits.length} · bent: ${t.inside.length}</p>
+    ${done && priv.priv.tipsCorrect != null ? `<p class="center">Helyes tippjeid: <b>${priv.priv.tipsCorrect}</b></p>` : ''}`,
+    bar: done ? readyBar() : (t.open && !me ? `<button class="big primary exitbtn" onclick="send({type:'exit'})">🏃 KISZÁLLOK<br><span style="font-size:24px">Elviszem: ${t.pot} G</span></button>` : null) };
+}
+
+// ---------- minijáték ----------
+function startMinigame(app) {
+  if (priv.mgSubmitted) { app.innerHTML = '<div class="card center" style="margin-top:30px"><h2>✔ Beküldve</h2><p class="muted">Várunk a többiekre…</p></div>'; return; }
+  app.innerHTML = '<div id="mgbox" style="margin-top:10px"></div>';
+  mgStop = KoronaMG.run(pub.mg, $('#mgbox'), { seed: priv.mgSeed, startAt: priv.mgStart - offset, durationMs: priv.mgDuration, initScore: priv.mgResume || 0,
+    onProgress: score => send({ type: 'mgProgress', score }), onEnd: score => send({ type: 'mgScore', score }) });
+}
+function pubSpeed() { return pub.speed || 1; }
+
+// ---------- haditervezés ----------
+function initDraft() {
+  const y = priv.you, saved = priv.plan;
+  if (saved) { draft = JSON.parse(JSON.stringify(saved)); draft.atk ||= { target: null, side: 0, a: 0, s: 0 }; draft.free ||= { a: 0, s: priv.freeUnits }; return; }
+  const def = [0, 1, 2, 3].map(() => ({ a: 0, s: 0 }));
+  for (let i = 0; i < y.a; i++) def[i % 4].a++;
+  for (let i = 0; i < y.s; i++) def[(i + 2) % 4].s++;
+  draft = { buy: { a: 0, s: 0 }, free: { a: 0, s: priv.freeUnits }, walls: y.walls.slice(), def, atk: { target: null, side: 0, a: 0, s: 0 }, reserveSide: 0 };
+  if (priv.freeUnits) { draft.def[weakest()].s += priv.freeUnits; }
+}
+function dCost() {
+  const pr = priv.prices, y = priv.you;
+  const wc = (f, t) => t <= f ? 0 : f === 0 && t === 1 ? pr.fence : f === 0 && t === 2 ? pr.stone : pr.upgrade;
+  return draft.buy.a * pr.archer + draft.buy.s * pr.sword + draft.walls.reduce((x, w, i) => x + wc(y.walls[i], w), 0);
+}
+function pool() {
+  const y = priv.you;
+  const ta = y.a + draft.buy.a + draft.free.a, ts = y.s + draft.buy.s + draft.free.s;
+  return { a: ta - draft.def.reduce((x, d) => x + d.a, 0) - draft.atk.a, s: ts - draft.def.reduce((x, d) => x + d.s, 0) - draft.atk.s, ta, ts };
+}
+// a leggyengébb oldal: kevés védő, gyenge fal (a kardos 2-t ér, a kőfal 3-at, a kerítés 1-et)
+function weakest() { const sc = i => draft.def[i].a + draft.def[i].s * 2 + [0, 1, 3][draft.walls[i]]; return [0, 1, 2, 3].sort((x, y) => sc(x) - sc(y) || x - y)[0]; }
+function changed() { renderPlanning($('#app')); clearTimeout(sendT); sendT = setTimeout(() => send({ type: 'plan', plan: draft }), 250); }
+const TN = { a: 'íjász', s: 'kardos' };
+const PL = {
+  buy(t, d) { const pr = priv.prices, price = t === 'a' ? pr.archer : pr.sword;
+    if (d > 0) { if (priv.you.gold - dCost() < price) return toast('Nincs elég aranyad'); if (priv.embargo && draft.buy.a + draft.buy.s >= 3) return toast('Embargó: legfeljebb 3 katona');
+      draft.buy[t]++; const i = weakest(); draft.def[i][t]++; toast(`Új ${TN[t]} → ${SIDES[i]}`); }
+    else { if (draft.buy[t] <= 0) return; draft.buy[t]--;
+      if (pool()[t] < 0) { const i = [0, 1, 2, 3].sort((x, y) => draft.def[y][t] - draft.def[x][t])[0]; if (draft.def[i][t] > 0) draft.def[i][t]--; else draft.atk[t] = Math.max(0, draft.atk[t] - 1); } }
+    changed(); },
+  free(t) { const o = t === 'a' ? 's' : 'a'; if (draft.free[t]) return; const n = priv.freeUnits; draft.free = { [t]: n, [o]: 0 };
+    for (let k = 0; k < n; k++) { const i = [0, 1, 2, 3].find(j => draft.def[j][o] > 0); if (i != null) { draft.def[i][o]--; draft.def[i][t]++; } else if (draft.atk[o] > 0) { draft.atk[o]--; draft.atk[t]++; } }
+    changed(); },
+  wall(i, to) { const old = draft.walls[i]; draft.walls[i] = to; if (priv.you.gold - dCost() < 0) { draft.walls[i] = old; toast('Nincs elég aranyad'); } changed(); },
+  side(i, t, d) { const pl = pool(); if (d > 0 && pl[t] <= 0) return toast(`Nincs szabad ${TN[t]} — vegyél el egy másik oldalról`); if (d < 0 && draft.def[i][t] <= 0) return; draft.def[i][t] += d; changed(); },
+  even() { const pl0 = pool(); const ta = pl0.ta - draft.atk.a, ts = pl0.ts - draft.atk.s; draft.def = [0, 1, 2, 3].map(() => ({ a: 0, s: 0 }));
+    for (let i = 0; i < ta; i++) draft.def[i % 4].a++; for (let i = 0; i < ts; i++) draft.def[(i + 2) % 4].s++; toast('Egyenletesen elosztva'); changed(); },
+  target(id) { if (draft.atk.target === id) { PL.untarget(); return; } draft.atk.target = id; changed(); },
+  untarget() { const back = { a: draft.atk.a, s: draft.atk.s }; draft.atk = { target: null, side: draft.atk.side, a: 0, s: 0 };
+    ['a', 's'].forEach(t => { for (let k = 0; k < back[t]; k++) draft.def[weakest()][t]++; }); if (back.a + back.s) toast('A katonák visszatértek védeni'); changed(); },
+  aside(i) { draft.atk.side = i; changed(); },
+  atk(t, d) { const pl = pool(); if (!draft.atk.target) return;
+    if (d > 0) { if (draft.atk.a + draft.atk.s >= priv.maxSend) return toast(`Legfeljebb ${priv.maxSend} katonát küldhetsz`);
+      if (pl[t] <= 0) { const i = [0, 1, 2, 3].sort((x, y) => draft.def[y][t] - draft.def[x][t])[0]; if (draft.def[i][t] <= 0) return toast(`Nincs több ${TN[t]}od`);
+        draft.def[i][t]--; toast(`1 ${TN[t]} átkerült: ${SIDES[i]} → támadás`); }
+      draft.atk[t]++; }
+    else { if (draft.atk[t] <= 0) return; draft.atk[t]--; const i = weakest(); draft.def[i][t]++; toast(`1 ${TN[t]} visszatért: ${SIDES[i]}`); } changed(); },
+  ready() { clearTimeout(sendT); send({ type: 'plan', plan: draft }); send({ type: 'ready' }); },
+};
+// számláló; a határon a gomb tiltott, hogy látsszon, merre lehet állítani
+function ctr(label, val, minus, plus, canMinus = val > 0, canPlus = true) { return `<div class="counter">${label ? `<span class="lbl">${label}</span>` : ''}<button ${canMinus ? '' : 'disabled'} onclick="${minus}" aria-label="kevesebb">−</button><b>${val}</b><button ${canPlus ? '' : 'disabled'} onclick="${plus}" aria-label="több">+</button></div>`; }
+function renderPlanning(app) {
+  topbar();
+  const y = priv.you, pr = priv.prices, pl = pool(), left = y.gold - dCost();
+  const canBuy = price => left >= price && !(priv.embargo && draft.buy.a + draft.buy.s >= 3);
+  const WS = ['— nincs', '🪵 fa', '🧱 kő'];
+  const pos = ['sN', 'sE', 'sS', 'sW'];
+  const sideCard = i => {
+    const w = draft.walls[i], w0 = y.walls[i];
+    let wb = '';
+    if (w === 0) wb = `<button ${left >= pr.fence ? '' : 'disabled'} onclick="PL.wall(${i},1)">+🪵 ${pr.fence} G</button><button ${left >= pr.stone ? '' : 'disabled'} onclick="PL.wall(${i},2)">+🧱 ${pr.stone} G</button>`;
+    else if (w === 1) wb = (w0 < 1 ? `<button class="ghost" onclick="PL.wall(${i},0)">↩</button>` : '') + `<button onclick="PL.wall(${i},2)">🧱 kőre ${w0 === 1 ? pr.upgrade : pr.stone - pr.fence} G</button>`;
+    else if (w0 < 2) wb = `<button class="ghost" onclick="PL.wall(${i},${w0})">↩ visszavon</button>`;
+    const n = draft.def[i].a + draft.def[i].s;
+    return `<div class="side ${pos[i]} ${n === 0 ? 'hit' : ''}"><div class="sh"><span>${SIDES[i]}</span><span class="wl wall${w}">${WS[w]}</span></div>
+      <div class="cts">${ctr('🏹', draft.def[i].a, `PL.side(${i},'a',-1)`, `PL.side(${i},'a',1)`, draft.def[i].a > 0, pl.a > 0)}${ctr('🛡️', draft.def[i].s, `PL.side(${i},'s',-1)`, `PL.side(${i},'s',1)`, draft.def[i].s > 0, pl.s > 0)}</div>
+      ${n === 0 ? '<div class="red small center" style="font-weight:700">⚠ védtelen</div>' : ''}<div class="wallbtns">${wb}</div></div>`;
+  };
+  const me = P(y.id);
+  let atk = '';
+  if (priv.pvp) {
+    atk = `<div class="section-h" id="s3"><span class="n">3</span> Támadj, ha mersz</div>`;
+    if (priv.gates) atk += '<div class="card">🚪 <b>Zárt kapuk:</b> ebben a körben nem támadhatsz.</div>';
+    else {
+      const t = draft.atk.target ? P(draft.atk.target) : null;
+      atk += `<div class="card"><p class="muted small" style="margin-top:0">Válassz célpontot (max. ${priv.maxSend} katona). Ha nem választasz, nem támadsz.</p>
+        <div class="grid2">${others().map(p => `<button class="target ${draft.atk.target === p.id ? 'sel' : ''}" onclick="PL.target('${p.id}')"><span class="tn">${C[p.color].icon} ${esc(p.name)}</span>
+          <span class="small">❤️${p.hp} · ⚔️${p.army}</span><span class="small muted" style="white-space:nowrap">${p.walls.map((w, i) => `<span style="white-space:nowrap">${SHORT[i]}${WALLI[w]}</span>`).join(' ')}</span></button>`).join('')}</div>
+        ${t ? `<h3 style="margin-top:14px">Melyik oldalról támadod ${esc(t.name)} várát?</h3>
+          <div class="compass">${['cn', 'ce', 'cs', 'cw'].map((c, i) => `<button class="${c} ${draft.atk.side === i ? 'sel' : ''}" onclick="PL.aside(${i})">${SIDES[i]}<br>${WALLI[t.walls[i]]}</button>`).join('')}<div class="cx">🏰</div></div>
+          <div class="row" style="justify-content:center;gap:20px;flex-wrap:wrap">${ctr('🏹', draft.atk.a, `PL.atk('a',-1)`, `PL.atk('a',1)`, draft.atk.a > 0, draft.atk.a + draft.atk.s < priv.maxSend)}${ctr('🛡️', draft.atk.s, `PL.atk('s',-1)`, `PL.atk('s',1)`, draft.atk.s > 0, draft.atk.a + draft.atk.s < priv.maxSend)}</div>
+          <p class="center"><b>Küldve: ${draft.atk.a + draft.atk.s} / ${priv.maxSend}</b> · otthon marad: ${pl.ta + pl.ts - draft.atk.a - draft.atk.s} katona</p>
+          <button class="ghost" style="width:100%" onclick="PL.untarget()">✖ Mégsem támadok</button>` : ''}</div>`;
+    }
+  }
+  app.innerHTML = `${todo('🛡️', me?.ready ? 'Kész vagy. Amíg tart az idő, módosíthatsz (ilyenkor újra Kész kell).' : 'Vásárolj, védd a várat' + (priv.pvp ? ', támadj, ha akarsz' : '') + ', aztán: Kész.', me?.ready)}
+    <div id="toast" style="position:fixed;left:50%;top:120px;transform:translateX(-50%);z-index:9;background:#000d;border:1px solid var(--gold);padding:10px 16px;border-radius:12px;font-weight:700;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90vw;text-align:center"></div>
+    <div class="jump"><a href="#s1">1. Vétel</a><a href="#s2">2. Vár</a>${priv.pvp ? '<a href="#s3">3. Támadás</a>' : ''}</div>
+    <div class="section-h" id="s1"><span class="n">1</span> Vásárolj</div>
+    <div class="shop">
+      <div class="unit"><div class="uh"><span class="ui">🏹</span><span class="un">Íjász · ${pr.archer} G</span></div><div class="ud">Előre lő. 1 nyíltól meghal.</div>${ctr('', draft.buy.a, `PL.buy('a',-1)`, `PL.buy('a',1)`, draft.buy.a > 0, canBuy(pr.archer))}</div>
+      <div class="unit"><div class="uh"><span class="ui">🛡️</span><span class="un">Kardos · ${pr.sword} G</span></div><div class="ud">Pajzsos: 2 nyíl kell hozzá, 2 íjászt ér.</div>${ctr('', draft.buy.s, `PL.buy('s',-1)`, `PL.buy('s',1)`, draft.buy.s > 0, canBuy(pr.sword))}</div>
+    </div>
+    ${priv.embargo ? '<p class="red"><b>Embargó:</b> legfeljebb 3 katonát vehetsz.</p>' : ''}
+    ${priv.freeUnits ? `<div class="card gold"><b>🎁 Ingyen katona (az adóért)</b><div class="grid2" style="margin-top:8px"><button class="${draft.free.a ? 'sel' : ''}" onclick="PL.free('a')">🏹 Íjász</button><button class="${draft.free.s ? 'sel' : ''}" onclick="PL.free('s')">🛡️ Kardos</button></div></div>` : ''}
+    <div class="section-h" id="s2"><span class="n">2</span> Védd a várad</div>
+    <p class="muted small" style="margin:0 2px 8px">Az új katonák automatikusan a leggyengébb oldalra kerülnek. Fal: 🪵 kerítés 1, 🧱 kőfal 3 nyilat fog fel.</p>
+    <div class="fort">${[0, 1, 2, 3].map(sideCard).join('')}<div class="core">🏰</div></div>
+    <button class="ghost" style="width:100%;margin-top:8px" onclick="PL.even()">⚖️ Egyenletes elosztás</button>
+    ${pl.a + pl.s > 0 ? `<p class="center gold"><b>Szabad katona: 🏹 ${pl.a} · 🛡️ ${pl.s}</b> — a végén automatikusan elosztjuk.</p>` : ''}
+    ${atk}<div style="height:20px"></div>`;
+  bar(`<div class="info">💰 ${left} G<br><span class="muted small">marad</span></div><button class="big ${me?.ready ? 'good' : 'primary'}" onclick="PL.ready()">${me?.ready ? '✔ Kész' : 'Kész ✔'}</button>`);
+  tickTimer();
+}
+
+// ---------- ostrom-animáció (közös kezdés: a fázis kezdőideje) ----------
+const STG = ['Felsorakozás', '🏹 Nyílzápor', '⚔️ Közelharc', 'Eredmény'];
+function startSiege(app) { drawSiege(app); siegeIv = setInterval(() => drawSiege(app), 250); }
+function siegeStageNow() { const t = (now() - (pub.phaseStart || now())) / 1000 * pubSpeed(); return t < 4 ? 0 : t < 10 ? 1 : t < 16 ? 2 : 3; }
+function drawSiege(app) {
+  const stage = siegeStageNow(); if (stage === siegeStage) return;
+  const prev = siegeStage; siegeStage = stage;
+  const S = priv.siege;
+  const labels = ['Felsorakoznak a seregek…', '🏹 Nyílzápor!', '⚔️ Közelharc!', S.breached ? `💥 ${S.breached} ellenség betört!` : '🏰 A vár kitartott!'];
+  const at = s => s <= 0 ? 'start' : s === 1 ? 'afterRanged' : 'end';
+  const pos = ['sN', 'sE', 'sS', 'sW'];
+  const sideHtml = (L, i) => {
+    const st = L.start, cur = L[at(stage)], was = prev < 0 ? cur : L[at(prev)];
+    const mark = (n, nowAlive, wasAlive) => [...Array(n)].map((_, k) => k >= nowAlive ? (k >= wasAlive || prev < 0 ? 'dead' : 'dying') : '');
+    // emberi támadók: tulajdonosonként, ki él még
+    const humAlive = (lst) => { const m = {}; lst.forEach(h => { const k = h.owner + h.type; m[k] = (m[k] || 0) + 1; }); return m; };
+    const hNow = humAlive(cur.hum), hWas = humAlive(was.hum);
+    const groups = {}; st.hum.forEach(h => { (groups[h.owner] ||= { a: 0, s: 0 })[h.type]++; });
+    const u = (icon, bg, cls) => `<span class="u ${cls}" style="background:${bg}">${icon}</span>`;
+    let atkU = mark(st.ai.a, cur.ai.a, was.ai.a).map(c => u('🏹', '#5b6170', c)).join('') + mark(st.ai.s, cur.ai.s, was.ai.s).map(c => u('🛡️', '#5b6170', c)).join('');
+    for (const [o, g] of Object.entries(groups)) ['a', 's'].forEach(t => { atkU += mark(g[t], hNow[o + t] || 0, hWas[o + t] || 0).map(c => u(t === 'a' ? '🏹' : '🛡️', col(o).hex, c)).join(''); });
+    const defU = mark(st.def.a, cur.def.a, was.def.a).map(c => u('🏹', '#2f7d4f', c)).join('') + mark(st.def.s, cur.def.s, was.def.s).map(c => u('🛡️', '#2f7d4f', c)).join('');
+    const nAtk = st.ai.a + st.ai.s + st.hum.length;
+    const br = stage === 3 ? L.end.ai.a + L.end.ai.s + L.end.hum.length : 0;
+    // ki támad erről az oldalról (szín mellett név is)
+    const who = [];
+    if (st.ai.a + st.ai.s) who.push(`🤖 gépi: ${st.ai.s ? st.ai.s + '🛡️' : ''}${st.ai.a ? ' ' + st.ai.a + '🏹' : ''}`);
+    for (const [o, g] of Object.entries(groups)) who.push(`${col(o).icon} ${esc(P(o)?.name)}: ${g.s ? g.s + '🛡️' : ''}${g.a ? ' ' + g.a + '🏹' : ''}`);
+    const wl = st.wall === 3 ? 2 : st.wall;
+    return `<div class="side ${pos[i]} ${stage === 3 ? (br ? 'hit shake' : nAtk ? 'ok' : '') : ''}"><div class="sh"><span>${SIDES[i]}</span>${stage === 3 ? (br ? `<span class="red">💥 ${br}</span>` : nAtk ? '<span class="green">✔</span>' : '') : ''}</div>
+      ${nAtk ? `<div class="small muted" style="line-height:1.25">${who.join('<br>')}</div>` : '<div class="small muted">nincs támadó</div>'}
+      <div class="units">${atkU}</div><div class="wallline w${wl}"></div><div class="units">${defU || '<span class="muted small">nincs védő</span>'}</div>
+      ${stage >= 1 && L.afterRanged.blocked ? `<div class="small center">🧱 ${L.afterRanged.blocked} nyíl a falban</div>` : ''}</div>`;
+  };
+  app.innerHTML = `<div class="stages">${STG.map((s, k) => `<span class="${k === stage ? 'on' : k < stage ? 'past' : ''}">${s}</span>`).join('')}</div>
+    <div class="stagebar pop">${labels[stage]}</div>
+    ${stage === 3 ? `<div class="sumstrip ${S.breached ? 'red' : 'green'}">${S.breached ? `−${S.breached} ❤️` : '+10 ⭐'}${S.lootLost ? ` · −${S.lootLost} G` : ''}${S.lootGain ? ` · <span class="gold">+${S.lootGain} G zsákmány</span>` : ''} · <span class="gold">+${S.interest} G kamat</span></div>` : ''}
+    <div class="fort">${S.sides.map(sideHtml).join('')}<div class="core">🏰</div></div>
+    <div class="legend"><span><span class="u" style="background:#2f7d4f;width:18px;height:18px"></span> a te katonáid</span><span><span class="u" style="background:#5b6170;width:18px;height:18px"></span> gépi sereg</span><span>színes: játékosok</span></div>
+    <div id="sumAnchor"></div>${stage === 3 ? siegeSummary(S) : ''}`;
+  if (stage === 3 && prev >= 0) setTimeout(() => $('#sumAnchor')?.scrollIntoView({ behavior: 'smooth' }), 1500);   // az összesítés a hajtás alatt van
+}
+function siegeSummary(S) {
+  const rob = Object.entries(S.raidedBy || {});
+  return `<div class="card fadein"><h3>Összesítés</h3>
+    <p style="font-size:20px">${S.breached ? `💔 <b class="red">−${S.breached} várpont</b>` : '🏰 <b class="green">Nem tört be senki: +10 ⭐</b>'}${S.kills >= 5 ? ' · ⚔️ Vitéz védő: +5 ⭐' : ''}</p>
+    ${S.lootLost ? `<p>💸 Elraboltak tőled <b class="red">${S.lootLost} G</b>-t${rob.length ? ': ' + rob.map(([id, k]) => `${pn(id)} (${k} katona)`).join(' ') : ''}.</p>` : ''}
+    ${S.atk ? `<p>⚔️ Támadásod ${pn(S.atk.target)} ellen: <b>${S.sentSurvivors}</b> katonád jutott be${S.lootGain ? `, zsákmány: <b class="gold">${S.lootGain} G</b>` : ''}; elesett ${S.sentLost}.${S.sentSurvivors ? ' +5 ⭐' : ''}</p>` : ''}
+    <p>🏦 Kamat a megmaradt pénzedre: <b class="gold">+${S.interest} G</b></p>${S.wallsDecayed ? '<p class="red">A várad elesett: minden fal egy szintet romlott.</p>' : ''}</div>`;
+}
+function resultsView() {
+  const m = priv.mission;
+  return { html: `${priv.siege ? siegeSummary(priv.siege) : ''}
+    ${m ? `<div class="mission ${m.ok ? 'on' : ''}"><b style="font-size:19px">${m.ok ? '✅' : '❌'} Küldetés: ${esc(m.name)}</b><p>${m.ok ? `+${m.gold} G, +15 ⭐` : 'Most nem sikerült.'}</p></div>` : ''}
+    ${priv.priv.prophecyHit ? '<div class="card gold">🔮 <b>A jóslatod bevált! +10 G</b></div>' : ''}
+    <div class="card"><h3>📜 A kör eseményei</h3>${(pub.ann || []).map(l => `<p>${esc(l)}</p>`).join('')}</div>`, bar: readyBar() };
+}
+function finalView() {
+  const f = pub.final, mine = f.find(x => x.id === priv.you.id), pos = f.indexOf(mine) + 1;
+  return { html: `<div class="card center pop"><div style="font-size:70px">${pos === 1 ? '🏆' : pos <= 3 ? ['', '', '🥈', '🥉'][pos] : '👏'}</div><h1>${pos === 1 ? 'Győztél!' : pos + '. hely'}</h1><div class="big-num">${mine.vp} ⭐</div><p class="muted">ebből várpont ${mine.hpVp}, arany ${mine.goldVp}</p></div>
+    <div class="card">${f.map((x, i) => `<div class="rankrow"><span class="pos">${i + 1}.</span><span class="grow">${pn(x.id)}</span><span class="v">${x.vp}</span></div>`).join('')}</div>
+    <div class="card"><h3>🎖️ Különdíjak</h3>${pub.awards.map(a => `<p>${esc(a.label)}: <b>${a.who.map(esc).join(', ')}</b></p>`).join('')}</div>` };
+}
+</script></body></html>

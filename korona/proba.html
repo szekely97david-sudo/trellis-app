@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A Korona Ára — próbakör</title>
+<style>
+  html,body{margin:0;height:100%;background:#05070d;color:#eee;font:15px system-ui,sans-serif;overflow:hidden}
+  .wrap{display:flex;gap:14px;align-items:flex-start;justify-content:center;padding:10px;height:100%;box-sizing:border-box}
+  .dev{position:relative;flex:none}
+  .dev .lbl{position:absolute;top:-2px;left:0;font-size:12px;color:#889}
+  .frame{border:0;transform-origin:0 0;border-radius:14px;box-shadow:0 0 0 3px #2a3354}
+  .bar{position:fixed;bottom:8px;left:50%;transform:translateX(-50%);display:flex;gap:8px}
+  .bar button{white-space:nowrap;font:inherit;padding:6px 12px;border-radius:8px;border:1px solid #445;background:#1a2035;color:#eee;cursor:pointer}
+</style></head>
+<body>
+<div class="wrap" id="wrap">
+  <div class="dev" id="dt"><iframe class="frame" id="tab" width="1280" height="800"></iframe></div>
+  <div class="dev" id="dp"><iframe class="frame" id="ph" width="390" height="844"></iframe></div>
+</div>
+<div class="bar"><button id="new">🔄 Új próbajáték</button><button id="ph2">📱 + még egy telefon (új lap)</button></div>
+<script>
+// Próbakör egy ablakban: bal oldalon a tablet, jobb oldalon egy telefon. Ugyanaz a böngésző, ezért kapcsolódnak.
+const room = new URLSearchParams(location.search).get('room') || 'PROBA';
+const tab = document.getElementById('tab'), ph = document.getElementById('ph');
+tab.src = 'tablo.html?room=' + room + '&local'; ph.src = 'index.html?room=' + room + '&local';
+function fit() {
+  const H = innerHeight - 60, W = innerWidth - 40;
+  const s = Math.min(H / 844, (W * .27) / 390), st = Math.min(H / 800, (W - 390 * s - 20) / 1280);
+  ph.style.transform = `scale(${s})`; document.getElementById('dp').style.width = 390 * s + 'px'; document.getElementById('dp').style.height = 844 * s + 'px';
+  tab.style.transform = `scale(${st})`; document.getElementById('dt').style.width = 1280 * st + 'px'; document.getElementById('dt').style.height = 800 * st + 'px';
+}
+addEventListener('resize', fit); fit();
+document.getElementById('new').onclick = () => { if (!confirm('Új próbajáték? A mostani állás elvész.')) return; localStorage.removeItem('korona-save-' + room); sessionStorage.clear(); location.reload(); };
+document.getElementById('ph2').onclick = () => open('index.html?room=' + room + '&local', '_blank', 'width=400,height=860');
+</script></body></html>
