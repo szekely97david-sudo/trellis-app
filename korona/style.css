@@ -248,3 +248,24 @@ input:focus{outline:none;border-color:var(--gold)}
 .hint-box{background:#ffffff0c;border-radius:10px;padding:8px 12px;color:#c8d0e8}
 .section-h{flex-wrap:wrap}
 .section-h{scroll-margin-top:110px}
+
+/* ---- tablet: teendő-doboz, fő gomb, bevezető diák (2026-12-13) ---- */
+.helpbox{margin-top:12px;background:#000b;border:2px solid #9c7410;border-radius:18px;padding:12px 22px;text-align:left;transition:box-shadow .3s}
+.helpbox.talking{box-shadow:0 0 0 3px #f5c54266,0 0 24px #f5c54233}
+.helpbox .hb-t{font-family:var(--serif);font-size:26px;font-weight:900;color:var(--gold)}
+.helpbox ol{margin:4px 0 0;padding-left:34px;font-size:28px;line-height:1.35}
+.helpbox .hb-why{margin-top:6px;font-size:22px;color:#cfd6ea}
+.helpbox .hb-brief{margin-top:8px;font-size:24px;color:#ffe08a}
+.hostbar .nextbtn{font-size:28px;padding:14px 34px;min-width:300px}
+.hostbar .ghost.small{font-size:16px;opacity:.7}
+.stage ul.slide{font-size:34px;line-height:1.45;text-align:left;max-width:1050px;margin:10px auto}
+.stage ul.slide li{margin:4px 0}
+.mgtable td,.mgtable th{font-size:26px;padding:4px 14px}
+/* ---- telefon: „Most” sáv és briefing ---- */
+.nowbar{background:#000a;border:1px solid #9c7410;border-radius:14px;padding:8px 12px;margin:8px 0 10px;font-size:17px;line-height:1.35}
+.nowbar b{color:var(--gold)}
+.nowbar ol{margin:2px 0 0;padding-left:22px}
+.briefcard{text-align:center}.briefcard .big-ico{font-size:64px}.briefcard ol{text-align:left;font-size:19px;line-height:1.4}
+.tipbox{display:flex;gap:24px;justify-content:center;flex-wrap:wrap;margin-top:10px}
+.tipbox .tq{background:#0006;border:1px solid var(--line);border-radius:18px;padding:10px 22px;min-width:420px;text-align:left}
+.tipbox .tq h2{font-size:30px;margin:0 0 6px}.tipbox .tq p{font-size:26px;margin:4px 0}

@@ -11,17 +11,18 @@
   </div>
   <div class="main">
     <div class="stage" id="stage"><div id="stageMain" style="display:flex;flex-direction:column;align-items:center;width:100%"></div><div id="stageReady"></div></div>
-    <div class="subtitle"><span class="mic">🎙️</span><span id="sub" class="grow"></span></div>
+    <div class="helpbox" id="help"></div>
     <div class="hostbar">
-      <button id="btnVoice">🔇 Narrátor: KI</button>
-      <button id="btnNext">⏭ Következő fázis</button>
-      <span class="muted grow small" id="joinInfo" style="text-align:right"></span>
-      <button id="btnNew" class="ghost" style="margin-left:24px">🗑 Új játék</button>
+      <button id="btnNew" class="ghost small">🗑 Új játék</button>
+      <button id="btnVoice" class="ghost">🔊 Hang: BE</button>
+      <button id="btnAgain" class="ghost">🔁 Elmondja újra</button>
+      <span class="muted grow small" id="joinInfo" style="text-align:center"></span>
+      <button id="btnNext" class="primary nextbtn">Tovább ▶</button>
     </div>
   </div>
   <div class="board" id="board"></div>
 </div>
-<script src="engine.js"></script><script src="game.js"></script><script src="firebase-config.js"></script><script src="net.js"></script><script src="qr.js"></script>
+<script src="engine.js"></script><script src="help.js"></script><script src="game.js"></script><script src="firebase-config.js"></script><script src="net.js"></script><script src="qr.js"></script>
 <script>
 'use strict';
 const qs = new URLSearchParams(location.search);
@@ -38,7 +39,7 @@ const fresh = !gm;
 if (!gm) gm = new Korona.GameMaster({ speed, seed: qs.get('seed') ? +qs.get('seed') : undefined, onChange: publish });
 let saveT = null;
 function publish() {
-  const pub = gm.publicView(), priv = {};
+  const pub = gm.publicView(), priv = {}; pub.srvOff = net.serverOffset();
   gm.G.players.forEach(p => { if (!p.isBot) priv[p.token] = gm.privateView(p.id); });
   net.publish(pub, priv); render();
   clearTimeout(saveT); saveT = setTimeout(() => { const s = gm.save(); try { localStorage.setItem(SAVE, s); } catch (e) {} net.saveGame(s); }, 300);
@@ -51,31 +52,88 @@ function keepAwake() { if (document.visibilityState === 'visible' && navigator.w
 keepAwake(); document.addEventListener('visibilitychange', keepAwake);
 setInterval(renderTimer, 250);
 const host = a => gm.handle('host', a);
-document.getElementById('btnNext').onclick = () => host({ type: 'host_next' });
+document.getElementById('btnNext').onclick = () => {
+  const G = gm.G;
+  if (TIMED_RUNNING() && !confirm(G.phase === 'minigame' ? 'Leállítod a minijátékot most?' : G.phase === 'treasury' ? 'Bezárod a kincstárat most? Aki bent van, semmit nem kap.' : 'Lezárod a titkos fázist most?')) return;
+  host({ type: 'host_next' });
+};
+const TIMED_RUNNING = () => !gm.G.brief && (['secret', 'minigame'].includes(gm.G.phase) && gm.G.deadline || gm.G.phase === 'treasury' && gm.R?.tr?.open);
+function nextLabel() {
+  const G = gm.G, b = document.getElementById('btnNext');
+  b.style.visibility = G.phase === 'lobby' || G.phase === 'final' ? 'hidden' : '';
+  b.classList.toggle('ghost', !!TIMED_RUNNING()); b.classList.toggle('primary', !TIMED_RUNNING());
+  if (G.phase === 'intro') return b.textContent = G.introStep < KoronaHelp.INTRO.length - 1 ? `Következő ▶  (${G.introStep + 1}/${KoronaHelp.INTRO.length})` : 'Kezdjük a játékot! ▶';
+  if (G.brief) return b.textContent = G.phase === 'treasury' ? '🔓 Kincstár nyitása' : '⏱ Indul az óra!';
+  if (G.phase === 'mg_intro') return b.textContent = '🎮 Rajt!';
+  if (TIMED_RUNNING()) return b.textContent = G.phase === 'minigame' ? '⏹ Leállítás' : G.phase === 'treasury' ? '🔒 Bezárás most' : '⏭ Lezárás most';
+  b.textContent = 'Tovább ▶';
+}
 document.getElementById('btnNew').onclick = () => { if (confirm('Biztosan új játékot kezdesz? A mostani állás elvész.')) { clearTimeout(saveT); localStorage.removeItem(SAVE); Promise.resolve(net.clearGame()).catch(() => {}).finally(() => location.reload()); } };
 
 // ---------- narrátor ----------
-let voiceOn = false, lastSeq = 0, huVoice = null;
-function pickVoice() { const vs = speechSynthesis.getVoices(); huVoice = vs.find(v => v.lang?.toLowerCase().startsWith('hu')) || null; }
+// Minden narráció részekből áll: {id, text}. Ha van hang/<id>.mp3 (emberi felvétel), azt játssza le,
+// ha nincs, a böngésző magyar gépi hangja olvassa fel, mondatonként (egyben a hosszú szöveg félbeszakad).
+let voiceOn = true, lastSeq = 0, huVoice = null, curNarr = null, narrTok = 0, audioEl = null, speaking = false, keepIv = null;
+const missingClip = new Set();
+function pickVoice() { const vs = speechSynthesis.getVoices(); huVoice = vs.find(v => /^hu/i.test(v.lang) && /natural|online|neural/i.test(v.name)) || vs.find(v => /^hu/i.test(v.lang)) || null; }
 if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
-document.getElementById('btnVoice').onclick = () => {
-  voiceOn = !voiceOn; document.getElementById('btnVoice').textContent = voiceOn ? '🔊 Narrátor: BE' : '🔇 Narrátor: KI';
-  if (voiceOn) speak('Hangpróba. A narrátor készen áll.');
-};
-function speak(text) {
-  if (!voiceOn || !('speechSynthesis' in window)) return;
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text); u.lang = 'hu-HU'; if (huVoice) u.voice = huVoice; u.rate = 1.0;
-  speechSynthesis.speak(u);
+function setVoiceBtn() { document.getElementById('btnVoice').textContent = voiceOn ? '🔊 Hang: BE' : '🔇 Hang: KI'; }
+document.getElementById('btnVoice').onclick = () => { voiceOn = !voiceOn; setVoiceBtn(); if (!voiceOn) stopNarr(); else if (curNarr) playNarr(curNarr); };
+document.getElementById('btnAgain').onclick = () => { unlockAudio(); if (curNarr) playNarr(curNarr); };
+// a böngésző csak érintés után enged hangot: az első gombnyomás „feloldja”
+let unlocked = false;
+function unlockAudio() {
+  if (unlocked) return; unlocked = true;
+  try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) {}
+  try { const a = new Audio(); a.muted = true; a.play().catch(() => {}); } catch (e) {}
+}
+document.addEventListener('pointerdown', unlockAudio, { capture: true });
+function stopNarr() {
+  narrTok++; speaking = false; clearInterval(keepIv);
+  if (audioEl) { audioEl.pause(); audioEl = null; }
+  try { speechSynthesis.cancel(); } catch (e) {}
+  narrUi();
+}
+function narrUi() { document.getElementById('help')?.classList.toggle('talking', speaking); }
+function sentences(t) { return (t.match(/[^.!?]+[.!?]*["”]?\s*/g) || [t]).map(x => x.trim()).filter(Boolean); }
+function ttsOne(text, tok) {
+  return new Promise(res => {
+    if (!('speechSynthesis' in window) || tok !== narrTok) return res();
+    const u = new SpeechSynthesisUtterance(text); u.lang = 'hu-HU'; if (huVoice) u.voice = huVoice; u.rate = 0.95;
+    let done = false; const fin = () => { if (!done) { done = true; res(); } };
+    u.onend = fin; u.onerror = fin;
+    setTimeout(fin, 1500 + text.length * 140);   // ha a böngésző nem jelez vissza, akkor se akadjon el
+    speechSynthesis.speak(u);
+  });
+}
+function clipOne(id, tok) {
+  return new Promise(res => {
+    if (!id || missingClip.has(id) || tok !== narrTok) return res(false);
+    const a = new Audio('hang/' + id + '.mp3'); audioEl = a;
+    let done = false; const fin = ok => { if (!done) { done = true; res(ok); } };
+    a.onended = () => fin(true); a.onerror = () => { missingClip.add(id); fin(false); };
+    a.play().catch(() => fin(false));
+  });
+}
+async function playNarr(n) {
+  stopNarr(); curNarr = n; if (!voiceOn || !n) return;
+  const tok = narrTok; speaking = true; narrUi();
+  keepIv = setInterval(() => { try { if (speechSynthesis.speaking) { speechSynthesis.pause(); speechSynthesis.resume(); } } catch (e) {} }, 9000);   // Chrome: 15 mp után elhallgatna
+  for (const part of (n.parts && n.parts.length ? n.parts : [{ text: n.text }])) {
+    if (tok !== narrTok) return;
+    if (await clipOne(part.id, tok)) continue;
+    for (const s of sentences(part.text)) { if (tok !== narrTok) return; await ttsOne(s, tok); }
+  }
+  if (tok === narrTok) { speaking = false; clearInterval(keepIv); narrUi(); }
 }
 
 // ---------- megjelenítés ----------
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const PH = { lobby: 'Csatlakozás', intro: 'Bevezető', secret: 'Titkos fázis', mg_intro: 'Minijáték', minigame: 'Minijáték', mg_result: 'Minijáték vége',
-  tax: 'Királyi adó', tax_result: 'Királyi adó', tips: 'Tippelés', treasury: 'Királyi kincstár', treasury_result: 'Királyi kincstár', council: 'Árnyéktanács',
+  tax: 'Királyi adó', tax_result: 'Királyi adó', tips: 'Tippelés', tips_result: 'A tippek eredménye', treasury: 'Királyi kincstár', treasury_result: 'Királyi kincstár', council: 'Árnyéktanács',
   planning: 'Haditervezés', siege: 'Ostrom', results: 'Eredmények', vote: 'Ráadáskör?', vote_result: 'Ráadáskör?', draw: 'Sorsolás', final: 'Végeredmény' };
 // ezekben a fázisokban látszik, ki kész (a titkos fázisban SOHA)
-const READY_PH = ['minigame', 'mg_result', 'tax', 'tax_result', 'tips', 'treasury_result', 'planning', 'results', 'vote'];
+const READY_PH = ['minigame', 'mg_result', 'tax', 'tax_result', 'tips', 'tips_result', 'treasury_result', 'planning', 'results', 'vote'];
 const P = id => gm.G.players.find(q => q.id === id);
 // név: színes keretű jelvény, világos betűvel (sötét háttéren is jól olvasható)
 const pname = id => { const p = P(id); return p ? `<span class="chip tchip" style="background:${C[p.color].hex}33;box-shadow:inset 0 0 0 2px ${C[p.color].hex}">${C[p.color].icon} ${esc(p.name)}</span>` : '?'; };
@@ -91,14 +149,30 @@ function renderTimer() {
   txt.textContent = Math.ceil(s); arc.style.strokeDashoffset = 226.2 * (1 - s / tot); arc.style.stroke = s <= 5 ? '#e0383e' : '#f5c542'; ring.className = 'ring' + (s <= 5 ? ' low' : '');
 }
 function speedNow() { return gm.speed || 1; }
+// helyes válaszok és a nyertesek (adós körben a tippelés után, kincstáras körben a kincstár végén)
+function tipBox(v) {
+  const t = v.tipResult; if (!t) return '';
+  const winners = i => G_().players.filter(p => (gm.R.tips[p.id] || [])[i] && t.correct[i].includes(gm.R.tips[p.id][i]));
+  return `<div class="tipbox">${t.qs.map((q, i) => `<div class="tq"><h2>${i + 1}. ${esc(q)}</h2><p>✅ Helyes: ${t.correct[i].length ? t.correct[i].map(pname).join(' ') : '<span class="muted">nincs helyes válasz</span>'}</p>
+    <p class="muted">Eltalálta: ${winners(i).map(pname).join(' ') || '—'}</p></div>`).join('')}</div>`;
+}
+const G_ = () => gm.G;
+// a teendő-doboz: mit csináljatok most (nagy betűvel), és mire jó
+function renderHelp(v) {
+  const box = document.getElementById('help'), h = KoronaHelp.PHASE[v.help];
+  if (!h || v.phase === 'lobby' || v.phase === 'intro' || !(h.todo || []).length) { box.style.display = 'none'; box.dataset.k = ''; return; }
+  const k = v.help + '|' + v.brief + '|' + v.round; if (box.dataset.k === k) return; box.dataset.k = k;
+  box.style.display = '';
+  box.innerHTML = `<div class="hb-t">📌 Most:</div><ol>${h.todo.map(t => `<li>${esc(t)}</li>`).join('')}</ol>${h.why ? `<div class="hb-why">💡 ${esc(h.why)}</div>` : ''}${v.brief ? '<div class="hb-brief">⏳ Ha mindenki figyel, a játékvezető megnyomja: <b>' + (v.phase === 'treasury' ? 'Kincstár nyitása' : 'Indul az óra') + '</b></div>' : ''}`;
+}
 function render() {
   const v = gm.publicView(), G = gm.G;
   // fejléc: körjelző + fázis
   const n = Math.max(4, G.maxRounds);
   document.getElementById('pips').innerHTML = G.round ? [...Array(n)].map((_, i) => `<span class="${i + 1 === G.round ? 'on' : i + 1 < G.round ? 'past' : ''}">${i === 4 ? '★' : i + 1}</span>`).join('') : '';
   document.getElementById('hdr').textContent = PH[v.phase] || v.phase;
-  document.querySelector('.subtitle').classList.toggle('hide', v.phase === 'results' || v.phase === 'lobby');   // ott a színpad úgyis kiírja
-  if (v.narr.seq !== lastSeq) { lastSeq = v.narr.seq; document.getElementById('sub').textContent = v.narr.text; speak(v.narr.text); }
+  if (v.narr.seq !== lastSeq) { lastSeq = v.narr.seq; playNarr(v.narr); }
+  nextLabel(); renderHelp(v);
   const url = location.href.replace(/tablo\.html.*/, 'index.html?room=' + room + (KoronaNet.isLocal() ? '&local' : ''));
   document.getElementById('joinInfo').innerHTML = `Szoba: <b>${room}</b> · ${G.players.filter(p => !p.isBot).length} telefon`;
   // állás
@@ -106,7 +180,7 @@ function render() {
   const showReady = READY_PH.includes(v.phase);
   document.getElementById('board').innerHTML = `<h2>${G.phase === 'lobby' ? 'Játékosok' : 'Állás'}</h2>` + order.map(p => `<div class="pl ${G.phase !== 'lobby' && p.rank === 1 ? 'lead' : ''}" style="border-left:8px solid ${C[p.color].hex}">
     <div class="rk">${G.phase === 'lobby' ? '' : p.rank + '.'}</div>${av(p, showReady && !p.ready ? '' : '')}
-    <div style="min-width:0"><div class="nm">${esc(p.name)}${p.connected === false ? ' 📵' : ''}${showReady ? (p.ready ? ' <span class="green">✔</span>' : ' <span class="muted">⏳</span>') : ''}</div>
+    <div style="min-width:0"><div class="nm">${G.phase !== 'lobby' && p.rank === 1 ? '👑 ' : ''}${esc(p.name)}${p.connected === false ? ' 📵' : ''}${showReady ? (p.ready ? ' <span class="green">✔</span>' : ' <span class="muted">⏳</span>') : ''}</div>
     <div class="sub">❤️ ${p.hp} · ⚔️ ${p.army}${p.walls.some(w => w) ? ' · 🧱 ' + p.walls.filter(w => w).length : ''}</div></div>
     <div class="vp">${p.vp}<small>⭐</small></div></div>`).join('');
   // színpad
@@ -119,15 +193,19 @@ function render() {
         ${v.players.length ? '' : '<p class="muted">Még senki nincs bent…</p>'}
         <div class="row" style="margin-top:18px"><button onclick="host({type:'host_addBot'})">🤖 Bot hozzáadása</button>
         <button class="primary" ${v.players.length < 2 ? 'disabled' : ''} onclick="host({type:'host_start'})">▶ Játék indítása (${v.players.length}/8)</button></div>`; break;
-    case 'intro': h = `<div class="emoji">👑</div><h1>A Korona Ára</h1><p>Figyeljetek a narrátorra! Mindenki egy várat véd négy égtáj felől.</p><button class="primary big" style="width:auto" onclick="host({type:'host_next'})">Kezdjük! ▶</button>`; break;
+    case 'intro': { const sl = KoronaHelp.INTRO[G.introStep] || KoronaHelp.INTRO[0];
+      h = `<div class="emoji">${sl.icon}</div><h1>${esc(sl.title)}</h1><ul class="slide">${sl.bullets.map(b => `<li>${esc(b)}</li>`).join('')}</ul><p class="muted small">Szabályok ${G.introStep + 1} / ${KoronaHelp.INTRO.length}</p>`; break; }
     case 'secret': h = `<div class="emoji">🤫</div><h1>Titkos fázis</h1><p>Takarjátok el a telefonotokat!</p><p class="muted">Küldetéskártyák${G.round >= 2 ? ' és titkos levelek — mindenki kap levelet' : ''}.</p>`; break;
     case 'mg_intro': h = `<div class="emoji">🎮</div><h1>${esc(v.mgName)}</h1><p>${esc(Korona.MG[v.mg].intro)}</p>`; break;
     case 'minigame': h = `<div class="emoji">🎮</div><h1>${esc(v.mgName)}</h1><h2>Rajt! Mindenki a telefonját nézze!</h2>`; break;
-    case 'mg_result': h = `<div class="emoji">🏅</div><h1>${esc(v.mgName)} — vége</h1><p>Mindenki megkapta a jutalmát.</p>`; break;
+    case 'mg_result': { const sc = gm.R.mgScores || {}, rows = G.players.slice().sort((a, b) => (sc[b.id] || 0) - (sc[a.id] || 0));
+      h = `<h1>🏅 ${esc(v.mgName)} — eredmény</h1><table class="fintable mgtable"><tr><th></th><th>Játékos</th><th>Pont</th><th>Kapott arany</th></tr>${rows.map((p, i) => `<tr><td>${['🥇', '🥈', '🥉'][i] || (i + 1) + '.'}</td><td>${pname(p.id)}</td><td>${sc[p.id] || 0}</td><td class="gold"><b>+${p.lastIncome} arany</b></td></tr>`).join('')}</table>
+        <p class="muted small">Mindenki legalább ${gm.cfg.baseIncome} aranyat kap; a jobb pontszám akár ${gm.cfg.baseIncome + gm.cfg.skillIncomeMax}-at.</p>`; break; }
     case 'tax': h = `<div class="emoji">👑</div><h1>Királyi adó</h1><h2>Cél: <span class="gold">${v.tax.target} arany</span> (fejenként ${v.tax.perCap})</h2>
       <p>✅ Ha összegyűlik: mindenki kap egy ingyen katonát.<br>❌ Ha nem: a király mindenkitől ${v.tax.fine} aranyig kiegészíti a befizetést.</p>`; break;
     case 'tax_result': h = `<div class="emoji pop">${v.tax.success ? '✅' : '❌'}</div><h1>${v.tax.success ? 'Az adó összegyűlt!' : 'Az adó elbukott!'}</h1><div class="big-num" style="font-size:90px">${v.tax.sum} / ${v.tax.target}</div><p>${v.tax.success ? 'Mindenki kap egy ingyen katonát.' : 'A király behajtja a hiányt.'}</p>`; break;
     case 'tips': h = `<div class="emoji">🔮</div><h1>Tippeljetek!</h1>${v.tipQs.map((q, i) => `<h2>${i + 1}. ${esc(q)}</h2>`).join('')}<p>Helyes tipp: +25 arany és +5 pont.</p>`; break;
+    case 'tips_result': h = `<h1>🔮 A tippek eredménye</h1>${tipBox(v)}`; break;
     case 'treasury': case 'treasury_result': {
       const t = v.treasury;
       h = `<h1>💰 Királyi kincstár</h1><div class="pot">${t.pot} G</div>
@@ -136,7 +214,7 @@ function render() {
         <div class="row wrap" style="justify-content:center;gap:24px;margin-top:14px;font-size:24px">
           <div><b>Bent:</b> ${t.inside.map(pname).join(', ') || '—'}</div>
           <div><b>Kiszállt:</b> ${t.exits.slice().sort((a, b) => a.tick - b.tick).map(e => pname(e.id) + ' ' + e.gain + ' G').join(', ') || '—'}</div></div>
-`; break; }
+${v.phase === 'treasury_result' ? tipBox(v) : ''}`; break; }
     case 'council': h = `<div class="emoji">🕯️</div><h1>Az Árnyéktanács döntött</h1>${v.effects.length ? v.effects.map((e, i) => `<div class="card gold fadein" style="animation-delay:${i * .8}s;max-width:1000px;width:100%;text-align:left"><h2>${esc(e.name)}</h2><p style="font-size:24px">${esc(e.say)}</p></div>`).join('') : '<p>Ebben a körben senki nem fogadta el az ajánlatát.</p>'}
       <p class="muted" style="font-size:20px">Hogy ki fogadta el? Az titok marad…</p>`; break;
     case 'planning': h = `<div class="emoji">🛡️</div><h1>Haditervezés</h1><p>Vásárlás, a négy oldal védelme${G.round >= 2 ? ', titkos támadás' : ''}.${G.round >= 2 ? '<br>Köthettek szövetséget — a király nem vállal garanciát!' : ''}</p>${v.mods.strike ? '<h2>⚒️ Kovácssztrájk: +20 G katonánként</h2>' : ''}${v.mods.halfWalls ? '<h2>🧱 Féláras falak</h2>' : ''}`; break;
@@ -148,7 +226,7 @@ function render() {
     case 'vote_result': h = `<div class="emoji pop">${v.vote.yes_ ? '🎉' : '🏁'}</div><h1>${v.vote.yes_ ? 'Jön a ráadáskör!' : 'Nincs ráadáskör'}</h1><h2>${v.vote.yes} igen (kellett: ${v.vote.need})</h2>`; break;
     case 'draw': h = `<div class="emoji pop">🎲</div><h1>Sorsolás</h1><h2>🎮 Minijáték: ${esc(v.bonusPlan.mgName)}</h2><h2>${v.bonusPlan.ev === 'tax' ? '👑 Esemény: Királyi adó' : '💰 Esemény: Királyi kincstár'}</h2>`; break;
     case 'final':
-      h = `<h1>🏆 Végeredmény</h1><table class="fintable">` + v.final.map((f, i) => `<tr class="fadein" style="animation-delay:${(v.final.length - i) * .5}s"><td>${['🥇', '🥈', '🥉'][i] || i + 1 + '.'}</td><td>${pname(f.id)}</td><td class="gold"><b>${f.vp}</b></td><td class="muted" style="font-size:18px">várpont +${f.hpVp}, arany +${f.goldVp}</td></tr>`).join('') + `</table>
+      h = `<h1>🏆 Végeredmény</h1><table class="fintable">` + v.final.map((f, i) => `<tr class="fadein" style="animation-delay:${(v.final.length - i) * .5}s"><td>${['🥇', '🥈', '🥉'][i] || i + 1 + '.'}</td><td>${pname(f.id)}</td><td class="gold"><b>${f.vp}</b></td><td class="muted" style="font-size:18px">❤️ várpontokért +${f.hpVp} ⭐, 💰 aranyért +${f.goldVp} ⭐</td></tr>`).join('') + `</table>
         <h2 style="margin-top:20px">🎖️ Különdíjak</h2>${v.awards.map(a => `<p style="font-size:22px;margin:4px">${esc(a.label)}: <b>${a.who.map(esc).join(', ')}</b> (${a.value})</p>`).join('')}`; break;
   }
   // a fő tartalmat csak változáskor írjuk újra (különben az animációk minden „kész” jelzésnél újraindulnának)

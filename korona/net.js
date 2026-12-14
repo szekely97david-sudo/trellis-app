@@ -16,6 +16,8 @@
   class LocalNet {
     constructor(room) { this.ch = new BroadcastChannel('korona-' + room); this.handlers = {}; this.ch.onmessage = e => { const h = this.handlers[e.data.kind]; if (h) h(e.data); }; }
     get kind() { return 'local'; }
+    serverOffset() { return 0; }
+    clockOffset() { return 0; }
     ready() { return Promise.resolve(); }
     // tablet oldal
     onAction(cb) { this.handlers.act = d => cb(d.token, d.action); }
@@ -55,6 +57,11 @@
       this._ready = this.init().catch(e => { console.error(e); banner('⚠️ ' + (e.userText || 'Nem sikerült kapcsolódni a szerverhez. Van internet? Frissítsd az oldalt.'), true); throw e; });
     }
     get kind() { return 'firebase'; }
+    // a Firebase-szerver órájához mért eltérés (ms): szerveridő = Date.now() + offset
+    serverOffset() { return this.offset; }
+    // telefon: mennyit kell a saját órához adni, hogy a TABLET óráját kapjuk (a tablet a pub.srvOff-ban küldi a sajátját).
+    // Nem a pub.serverNow-ból számoljuk: a régebben érkezett állás időbélyege elavult, és elcsúsztatta a minijáték kezdetét.
+    clockOffset(pub) { return this.offset - ((pub && pub.srvOff) || 0); }
     ready() { return this._ready; }
     async init() {
       let mock = false; try { mock = root.parent !== root && !!root.parent.__KORONA_FBMOCK; } catch (e) {}
