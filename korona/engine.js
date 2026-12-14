@@ -9,7 +9,7 @@
     archerCost: 40, swordCost: 50, fenceCost: 40, stoneCost: 90, upgradeCost: 50,
     swordArrows: 2,                 // ennyi nyíl kell egy kardoshoz (pajzs)
     wallBlock: [0, 1, 3],
-    aiLootPerSurvivor: 20, humanLootPerSurvivor: 60,
+    aiLootPerSurvivor: 20, humanLootPerSurvivor: 80,
     lootCapRatio: 0.75,
     lootRankBonus: 0.10,            // B5: rangsorhelyenként +10% zsákmányigény a hátrébb állóknak
     leaderBounty: 1.5,              // B6
@@ -19,16 +19,17 @@
     incomingCapByTier: [5, 8, 10, 14],   // B4
     tierThresholds: [300, 600, 1000],    // B2: vagyon = arany + 50/katona
     aiTierMult: [0.75, 1.0, 1.2, 1.4],   // B3 (szimuláció után)
-    aiBase: [[2, 3], [3, 4], [4, 5], [5, 6], [6, 8]],   // nincs hírszerzés -> kisebb, szétszórtabb gépi sereg (szim. 2)
+    aiBase: [[3, 4], [4, 5], [5, 7], [7, 8], [8, 10]],   // a párbaj miatt több az arany -> erősebb gépi sereg (szim. 3)   // nincs hírszerzés -> kisebb, szétszórtabb gépi sereg (szim. 2)
     aiSides: [[2, 3], [2, 3], [3, 4], [3, 4], [4, 4]],
     aiArcherRatio: [0.25, 0.45],
-    vp: { hp: 5, noBreach: 10, heroicKills: 5, heroicThreshold: 5, raid: 5, tip: 5, taxQuota: 5, mission: 15 },
+    vp: { duel: 5, hp: 5, noBreach: 10, heroicKills: 5, heroicThreshold: 5, raid: 5, tip: 5, taxQuota: 5, mission: 15 },
     tax: { perCap: [60, 0, 80, 0, 80], fine: [100, 0, 120, 0, 120] },
     treasuryP: [0, .02, .04, .06, .09, .12, .16, .20, .25, .32, .40, .50, .65, .80, 1],
     treasuryStep: 20,
     wallsDecayOnZeroHp: 'all',      // 'all' = v0.5 szabály
     wealthTaxByRank: [0.5, 0.3, 0.2],   // 1. hely, 2. hely, többiek
     goldPerVp: 25,                  // a játék legvégén: minden 25 G = 1 VP
+    duelWin: 150, duelLose: 50,     // párbaj: győztes / vesztes aranya (döntetlen: a kettő átlaga)
     hpLossCap: 4,                   // egy ostromban legfeljebb ennyi várpont veszhet el
   };
 

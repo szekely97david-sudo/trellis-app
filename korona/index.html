@@ -5,7 +5,7 @@
 <div class="topbar" id="top" style="display:none"></div>
 <div class="phone" id="app"><h2 class="center" style="margin-top:40vh">Kapcsolódás…</h2></div>
 <div class="actionbar" id="bar" style="display:none"><div class="in" id="barin"></div></div>
-<script src="engine.js"></script><script src="help.js"></script><script src="game.js"></script><script src="firebase-config.js"></script><script src="net.js"></script><script src="minigames.js"></script>
+<script src="engine.js"></script><script src="help.js"></script><script src="game.js"></script><script src="firebase-config.js"></script><script src="net.js"></script><script src="minigames.js"></script><script src="ostrom.js"></script><script src="parbaj.js"></script>
 <script>
 'use strict';
 const qs = new URLSearchParams(location.search);
@@ -34,7 +34,7 @@ function keepAwake() { if (document.visibilityState === 'visible' && navigator.w
 keepAwake(); document.addEventListener('visibilitychange', keepAwake);
 
 const PHASE = { lobby: 'Várakozás', intro: 'Bevezető', secret: '🤫 Titkos fázis', mg_intro: '🎮 Minijáték', minigame: '🎮 Minijáték', mg_result: '🎮 Eredmény',
-  tax: '👑 Királyi adó', tax_result: '👑 Királyi adó', tips: '🎯 Tippelés', tips_result: '🎯 Tippek', treasury: '💰 Kincstár', treasury_result: '💰 Kincstár', council: '🕯️ Árnyéktanács',
+  tax: '👑 Királyi adó', tax_result: '👑 Királyi adó', duel: '🤺 Párbaj', duel_result: '🤺 Párbaj vége', tips: '🎯 Tippelés', tips_result: '🎯 Tippek', treasury: '💰 Kincstár', treasury_result: '💰 Kincstár', council: '🕯️ Árnyéktanács',
   planning: '🛡️ Haditervezés', siege: '⚔️ Ostrom', results: '📜 Eredmények', vote: '🎲 Ráadáskör?', vote_result: '🎲 Ráadáskör?', draw: '🎲 Sorsolás', final: '🏆 Végeredmény' };
 
 // ---------- fejléc, időzítő ----------
@@ -72,10 +72,11 @@ function render() {
   }
   const key = pub.phase + ':' + pub.round;
   const changed = key !== lastKey;
-  if (changed) { if (mgStop) { mgStop(); mgStop = null; } if (siegeIv) { clearInterval(siegeIv); siegeIv = null; } siegeStage = -1; lastKey = key; taxAmt = null; if (pub.phase !== 'planning') draft = null; window.scrollTo(0, 0); }
+  if (changed) { if (dz?.raf) cancelAnimationFrame(dz.raf); dz = null; if (mgStop) { mgStop(); mgStop = null; } if (siegeIv) { clearInterval(siegeIv); siegeIv = null; } siegeStage = -1; lastKey = key; taxAmt = null; if (pub.phase !== 'planning') draft = null; window.scrollTo(0, 0); }
   if (pub.phase === 'minigame') { bar(null); if (changed) startMinigame(app); return; }
   if (pub.phase === 'planning') { if (changed || !draft) initDraft(); return renderPlanning(app); }
-  if (pub.phase === 'siege') { bar(null); if (changed) startSiege(app); return; }
+  if (pub.phase === 'siege') { bar(null); renderSiege(app, changed); return; }
+  if (pub.phase === 'duel' && !pub.brief) { bar(null); return renderDuel(app); }
   if (pub.brief) { bar(null); app.innerHTML = briefView(); return; }
   const v = VIEWS[pub.phase]; const out = v ? v() : { html: `<p>${pub.phase}</p>` };
   app.innerHTML = nowBar() + out.html; bar(out.bar || null);
@@ -89,7 +90,7 @@ function nowBar() {
 // a titkos fázis és a kincstár előtt: figyelj a narrátorra, a játékvezető indítja
 function briefView() {
   const h = KoronaHelp.PHASE[pub.help] || {};
-  return `<div class="card briefcard pop" style="margin-top:16px"><div class="big-ico">${h.icon || '🎙️'}</div><h2>${esc(h.title || '')}</h2>
+  return `${pub.phase === 'duel' ? duelOppCard() : ''}<div class="card briefcard pop" style="margin-top:16px"><div class="big-ico">${h.icon || '🎙️'}</div><h2>${esc(h.title || '')}</h2>
     <p><b>🎙️ Figyelj a narrátorra!</b></p>${(h.todo || []).length ? `<ol>${h.todo.map(t => `<li>${esc(t)}</li>`).join('')}</ol>` : ''}
     <p class="muted">⏳ A játékvezető indítja, ha mindenki figyel.</p></div>`;
 }
@@ -121,6 +122,7 @@ const VIEWS = {
   mg_intro: () => ({ html: `${todo('👂', 'Hallgasd a narrátort, mindjárt indul!')}<div class="card center"><h1>🎮 ${esc(pub.mgName)}</h1><p style="font-size:20px">${esc(Korona.MG[pub.mg].intro)}</p></div>` }),
   mg_result: () => ({ html: `<div class="card center pop"><p class="muted">Jutalmad</p><div class="big-num">+${priv.you.lastIncome} 💰</div><p>${priv.mgRaw ?? 0} pontot értél el.</p></div>`, bar: readyBar() }),
   tax: () => taxView(),
+  duel_result: () => duelResultView(),
   tips_result: () => { const t = pub.tipResult, mine = priv.priv?.tipsCorrect || 0;
     return { html: `<div class="card center pop"><div style="font-size:54px">🎯</div><h2>${mine ? `${mine} helyes tipp!` : 'Most nem talált a tipped.'}</h2>${mine ? `<p class="gold"><b>+${25 * mine} arany · +${5 * mine} ⭐</b></p>` : ''}</div>
       ${t ? t.qs.map((q, i) => `<div class="card"><b>${i + 1}. ${esc(q)}</b><p>✅ ${t.correct[i].length ? t.correct[i].map(pn).join(' ') : 'nincs helyes válasz'}</p></div>`).join('') : ''}`, bar: readyBar() }; },
@@ -216,6 +218,54 @@ function treasuryView() {
     <p class="center muted">Kiszállt: ${t.exits.length} · bent: ${t.inside.length}</p>
     ${done && priv.priv.tipsCorrect != null ? `<p class="center">Helyes tippjeid: <b>${priv.priv.tipsCorrect}</b></p>` : ''}`,
     bar: done ? readyBar() : (t.open && !me ? `<button class="big primary exitbtn" onclick="send({type:'exit'})">🏃 KISZÁLLOK<br><span style="font-size:24px">Elviszem: ${t.pot} G</span></button>` : null) };
+}
+
+// ---------- párbaj ----------
+function duelOpp() { const d = pub.duel, pr = d.pairs.find(x => x.includes(priv.you.id)); return pr ? pr.find(x => x !== priv.you.id) : null; }
+const oppName = id => id === 'lovag' ? '🛡️ Királyi lovag' : P(id) ? C[P(id).color].icon + ' ' + P(id).name : '?';
+const oppHex = id => id === 'lovag' ? '#9e9e9e' : col(id).hex;
+function duelOppCard() {
+  const d = pub.duel, o = duelOpp(); if (!d || !o) return '';
+  return `<div class="card center pop duelvs"><div style="font-size:46px">${d.icon}</div><h2>${esc(d.name)}</h2><p style="font-size:22px">Ellenfeled: <b style="color:${oppHex(o)}">${esc(oppName(o))}</b></p>
+    <p class="small">Győzelem: <b class="gold">+${d.win} arany és +5 ⭐</b> · vereség: +${d.lose} arany</p></div>`;
+}
+// párbaj: a saját telefonodon látod a teljes pályát (te és az ellenfeled), alatta a nagy gomb
+let dz = null;   // { key, pi, side, sent, pressAt, snap, prev, raf }
+function renderDuel(app) {
+  const d = pub.duel, pi = d.pairs.findIndex(x => x.includes(priv.you.id)), live = pub.duelLive?.[pi];
+  const key = pub.round + '|' + d.startAt + '|' + pi;
+  if (!dz || dz.key !== key || !$('#dcv')) {
+    if (dz?.raf) cancelAnimationFrame(dz.raf);
+    if (pi < 0) { app.innerHTML = '<div class="card center"><h2>Most nem játszol párbajt</h2></div>'; dz = null; return; }
+    const side = d.pairs[pi].indexOf(priv.you.id), o = d.pairs[pi][1 - side];
+    dz = { key, pi, side, o, sent: 0, pressAt: null, snap: null, prev: null };
+    app.innerHTML = `<div class="duelpad"><div class="dhud"><span style="color:${C[priv.you.color].hex}">TE</span><b id="dsc">0 : 0</b><span style="color:${oppHex(o)}">${esc(oppName(o))}</span></div>
+      <canvas id="dcv" class="pcv"></canvas><p class="center dhint" id="dhint">${d.icon} ${esc(d.name)} · ${esc((KoronaHelp.PHASE['duel_' + d.game] || {}).tip || '')}</p>
+      <button id="pad" class="padbtn" style="--c:${C[priv.you.color].hex}">NYOMD!</button></div>`;
+    const pad = $('#pad');
+    pad.onpointerdown = e => { e.preventDefault(); if (dz.snap?.done) return; dz.sent++; dz.pressAt = now(); send({ type: 'duelPress', t: now() }); pad.classList.remove('hit'); void pad.offsetWidth; pad.classList.add('hit'); if (navigator.vibrate) navigator.vibrate(25); };
+    const loop = () => {
+      dz.raf = requestAnimationFrame(loop);
+      const cv = $('#dcv'); if (!cv) return;
+      const [W, H] = KoronaParbaj.SIZE[d.game], w = cv.clientWidth, h = Math.min(w * H / W, innerHeight * .52);
+      const cw = Math.round(h * W / H); if (cv.width !== cw) { cv.width = cw; cv.height = Math.round(h); cv.style.width = cw + 'px'; }
+      const sn = dz.snap; const pending = sn ? Math.max(0, dz.sent - (sn.pc?.[dz.side] || 0)) : 0;
+      KoronaParbaj.draw(cv, d.game, sn, { now: now(), me: dz.side, seed: d.seed + pi * 7919, names: d.pairs[pi].map(id => id === priv.you.id ? 'TE' : oppName(id)),
+        hex: d.pairs[pi].map(id => id === priv.you.id ? C[priv.you.color].hex : oppHex(id)), prev: dz.prev, pending, myPressAt: pending ? dz.pressAt : null });
+    };
+    loop();
+  }
+  if (live && live.t !== dz.snap?.t) { dz.prev = dz.snap; dz.snap = live; }
+  const sc = dz.snap?.sc || [0, 0], me = Math.min(sc[dz.side], 5), op = Math.min(sc[1 - dz.side], 5);
+  $('#dsc').textContent = me + ' : ' + op;
+  if (dz.snap?.done) $('#dhint').innerHTML = `<b class="gold">${me > op ? '🏆 Megnyerted!' : me < op ? 'Most az ellenfeled nyert.' : 'Döntetlen!'}</b> Várjuk a többi párt…`;
+}
+function duelResultView() {
+  const d = pub.duel, me = d.prize?.[priv.you.id], o = duelOpp();
+  const row = pr => `<div class="rankrow"><span class="grow">${pr.map(id => `${d.finished && d.prize?.[id]?.won ? '👑 ' : ''}${id === 'lovag' ? '🛡️ Királyi lovag' : pn(id)} <b>${d.score[id] || 0}</b>`).join(' <span class="muted">vs</span> ')}</span></div>`;
+  return { html: `<div class="card center pop"><div style="font-size:60px">${me?.won ? '🏆' : me?.tie ? '🤝' : '💪'}</div><h1>${me?.won ? 'Megnyerted a párbajt!' : me?.tie ? 'Döntetlen!' : 'Most az ellenfeled nyert.'}</h1>
+    <div class="big-num">+${me?.gold || 0} 💰</div>${me?.vp ? '<p class="gold"><b>+5 ⭐</b></p>' : ''}<p class="muted">Te: ${d.score[priv.you.id] || 0} · ${esc(oppName(o))}: ${d.score[o] || 0}</p></div>
+    <div class="card"><h3>Minden pár</h3>${d.pairs.map(row).join('')}</div>`, bar: readyBar() };
 }
 
 // ---------- minijáték ----------
@@ -380,6 +430,32 @@ function drawSiege(app) {
     <div class="legend"><span><span class="u" style="background:#2f7d4f;width:18px;height:18px"></span> a te katonáid</span><span><span class="u" style="background:#5b6170;width:18px;height:18px"></span> gépi sereg</span><span>színes: játékosok</span></div>
     <div id="sumAnchor"></div>${stage === 3 ? siegeSummary(S) : ''}`;
   if (stage === 3 && prev >= 0) setTimeout(() => $('#sumAnchor')?.scrollIntoView({ behavior: 'smooth' }), 1500);   // az összesítés a hajtás alatt van
+}
+// ---------- ostrom: a saját várad nagyban, lépésenként (a játékvezető lépteti) ----------
+const STEPS = ['🎺 Felvonulás', '🏹 Nyílzápor', '⚔️ Közelharc', '💥 Betörés'];
+const STEP_TXT = ['Nézd meg, melyik oldalról hányan jönnek, és ki küldte őket!', 'Az íjászok lőnek. Akit eltalálnak, elhalványul. A fal felfogja a nyilak egy részét.',
+  'A támadók a falhoz érnek: közelharc! Egy kardos két íjászt is legyőz.', 'Aki támadó még áll, betör a várba.'];
+function renderSiege(app, changed) {
+  const S = priv.siege, step = pub.siegeStep || 0;
+  if (!changed && app.dataset.step === String(step)) return; app.dataset.step = step;
+  const hexOf = id => col(id).hex;
+  // ki támad melyik oldalról
+  const who = S.sides.map((L, i) => {
+    const U = KoronaOstrom.sideUnits(L), parts = [];
+    const ai = L.start.ai; if (ai.a + ai.s) parts.push(`🤖 gépi: ${ai.a ? ai.a + ' 🟡' : ''} ${ai.s ? ai.s + ' 🔷' : ''}`);
+    U.owners.forEach(o => { const a = L.start.hum.filter(u => u.owner === o && u.type === 'a').length, s2 = L.start.hum.filter(u => u.owner === o && u.type === 's').length;
+      parts.push(`<b style="color:${hexOf(o)}">${C[P(o)?.color ?? 0].icon} ${esc(P(o)?.name)} rád küldte:</b> ${a ? a + ' 🟡' : ''} ${s2 ? s2 + ' 🔷' : ''}`); });
+    const left = step >= 3 ? L.end.ai.a + L.end.ai.s + L.end.hum.length : null;
+    return `<div class="sidewho ${U.owners.length ? 'pvp' : ''}"><b>${SIDES[i]}:</b> ${parts.length ? parts.join(' · ') : '<span class="muted">senki</span>'}${left != null && parts.length ? (left ? ` → <b class="red">${left} betört</b>` : ' → <b class="green">visszaverve</b>') : ''}</div>`;
+  }).join('');
+  const myAtk = S.atk ? `<div class="card small">⚔️ A te sereged (${S.atk.a + S.atk.s}) ${pn(S.atk.target)} várát támadja, ${SIDES[S.atk.side]} felől.${step >= 3 ? ` Bejutott: <b>${S.sentSurvivors}</b>, elesett: ${S.sentLost}.${S.lootGain ? ` Zsákmány: <b class="gold">+${S.lootGain} G</b>` : ''}` : ''}</div>` : '';
+  app.innerHTML = `<div class="stages">${STEPS.map((x, k) => `<span class="${k === step ? 'on' : k < step ? 'past' : ''}">${x}</span>`).join('')}</div>
+    <div class="stagebar pop">${STEPS[step]}</div><p class="center small" style="margin:0 0 4px">${STEP_TXT[step]}</p>
+    ${KoronaOstrom.svg(S.sides, step, { hexOf, big: true })}
+    <div class="legend"><span>🟡 íjász</span><span>🔷 páncélos kardos</span><span>⚪ karika: a te katonád</span><span>⚫ gépi</span><span>színes karika: játékos</span></div>
+    ${step >= 3 ? `<div class="sumstrip ${S.breached ? 'red' : 'green'}">${S.breached ? `💥 ${S.breached} betört · −${S.hpLost ?? S.breached} ❤️` : '🏰 Kitartottál! +10 ⭐'}${S.lootLost ? ` · −${S.lootLost} G` : ''}</div>` : ''}
+    <div class="card whobox">${who}</div>${myAtk}
+    ${step >= 3 ? siegeSummary(S) : '<p class="center muted small">⏳ A játékvezető lépteti a következő lépésre.</p>'}`;
 }
 function siegeSummary(S) {
   const rob = Object.entries(S.raidedBy || {});

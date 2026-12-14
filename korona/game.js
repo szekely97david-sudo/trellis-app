@@ -19,7 +19,15 @@
     futar:       { name: 'Királyi futár', target: 150, intro: 'Következik a Királyi futár! Egy útvonal villan fel a rácson. Jegyezd meg, és érintsd vissza a mezőket sorrendben. Az útvonal egyre hosszabb.' },
     kovacs:      { name: 'Kovácsmester', target: 230, intro: 'Következik a Kovácsmester! A fehér mutató ide-oda szalad. Üss, amikor a zöld sávban van. Mellé ütés után 1 másodpercig nem üthetsz.' },
   };
-  const ROUND_PLAN = [{ mg: 'szinkaosz', ev: 'tax' }, { mg: 'szallitmany', ev: 'treasury' }, { mg: 'futar', ev: 'tax' }, { mg: 'kovacs', ev: 'treasury' }];
+  // párbajok: minden körben a minijáték után, a rangsor szerinti párokban (1–2, 3–4…). Egygombos játékok.
+  // A párbaj a tableten fut (közös képernyő), a két játékos telefonja egy-egy nagy gomb. A párok egymás után jönnek.
+  const DUELS = {
+    hoki:  { name: 'Léghoki', icon: '🏒' },
+    kupa:  { name: 'Flipperes kupadobás', icon: '🥤' },
+    auto:  { name: 'Autóverseny', icon: '🏎️' },
+    golf:  { name: 'Golf', icon: '⛳' },
+  };
+  const ROUND_PLAN = [{ mg: 'szinkaosz', duel: 'hoki', ev: 'duel' }, { mg: 'szallitmany', duel: 'auto', ev: 'treasury' }, { mg: 'futar', duel: 'kupa', ev: 'duel' }, { mg: 'kovacs', duel: 'golf', ev: 'treasury' }];
 
   // ---------- küldetések ----------
   const MISSIONS = [
@@ -27,8 +35,8 @@
     { id: 'megfontolt', name: 'Megfontolt', text: 'Szerezz legalább 100 G-t a kincstárból úgy, hogy legfeljebb 16%-os veszélynél szállsz ki.', gold: 70, ev: 'treasury', check: c => c.tr && c.tr.gain >= 100 && c.tr.risk <= 0.16 },
     { id: 'vakmero', name: 'Vakmerő', text: 'Légy az utolsó sikeres kiszálló a kincstárból, legalább 120 G-vel.', gold: 100, ev: 'treasury', check: c => c.tr && c.tr.lastExit && c.tr.gain >= 120 },
     { id: 'onfelaldozo', name: 'Önfeláldozó', text: 'Ragadj bent a kincstárban, és ne essen el a várad (legalább 3 gépi támadó ellen).', gold: 0, ev: 'treasury', check: c => c.tr && c.tr.stuck && c.noBreach && c.aiTotal >= 3 },
-    { id: 'fosveny', name: 'Fösvény', text: 'Fizess 0 G adót, és az adó mégis gyűljön össze.', gold: 80, ev: 'tax', check: c => c.tax && c.tax.paid === 0 && c.tax.success },
-    { id: 'nagylelku', name: 'Nagylelkű', text: 'Fizess legalább másfélszeres fejkvótát adóba, és ne essen el a várad.', gold: 100, ev: 'tax', check: c => c.tax && c.tax.paid >= 1.5 * c.tax.perCap && c.noBreach },
+    { id: 'parbajhos', name: 'Párbajhős', text: 'Nyerd meg a párbajodat ebben a körben.', gold: 80, check: c => c.duelWon },
+    { id: 'hosszu', name: 'Rendíthetetlen', text: 'Nyerd meg a párbajodat, és ne essen el a várad.', gold: 100, check: c => c.duelWon && c.noBreach },
     { id: 'latnok', name: 'Jó szimat', text: 'Mindkét tipped legyen helyes ebben a körben.', gold: 80, check: c => c.tipsCorrect >= 2 },
     { id: 'hodito', name: 'Hódító', text: 'Legalább 2 katonád jusson be egy ellenfél várába.', gold: 100, minRound: 2, check: c => c.sentSurvivors >= 2 },
     { id: 'portyazo', name: 'Gazdag portyázó', text: 'Rabolj legalább 120 G-t, és maradjon legalább 1 védőd otthon.', gold: 100, minRound: 2, check: c => c.lootGain >= 120 && c.defLeft >= 1 },
@@ -165,7 +173,7 @@
           if (G.phase !== 'vote') return;
           R.votes[p.id] = !!a.yes; break;
         case 'ready':
-          if (!['tax', 'tips', 'tips_result', 'planning', 'vote', 'mg_result', 'tax_result', 'treasury_result', 'results', 'siege'].includes(G.phase)) return;
+          if (!['tax', 'tips', 'tips_result', 'planning', 'vote', 'mg_result', 'tax_result', 'treasury_result', 'results', 'siege', 'duel_result'].includes(G.phase)) return;
           R.ready.add(p.id); break;
         default: return;
       }
@@ -188,7 +196,7 @@
       const c = this.cfg;
       return { id: 'p' + (this.G.players.length + 1) + '_' + Math.floor(this.r() * 1e6), token, name, color, isBot, skill: isBot ? .3 + this.r() * .5 : null,
         connected: true, lastSeen: now(), gold: c.startGold, hp: c.startHp, walls: [0, 0, 0, 0], a: c.startArchers, s: c.startSwords, vp: 0,
-        hand: [], missionsDone: [], stats: { loot: 0, lootLost: 0, taxPaid: 0, treasury: 0, bestExit: 0, kills: 0, held: 0 }, lastIncome: 0, msgs: [] };
+        hand: [], missionsDone: [], stats: { loot: 0, lootLost: 0, taxPaid: 0, treasury: 0, bestExit: 0, kills: 0, held: 0, duelsWon: 0 }, lastIncome: 0, msgs: [] };
     }
     hostAction(a) {
       const G = this.G;
@@ -198,11 +206,14 @@
         const color = [0, 1, 2, 3, 4, 5, 6, 7].find(c => !G.players.some(q => q.color === c));
         G.players.push(this.newPlayer('bot-' + this.r(), name + ' 🤖', color, true));
       }
+      if (a.type === 'host_duelResult' && G.phase === 'duel') return this.duelResult(a);
       if (a.type === 'host_kick' && G.phase === 'lobby') G.players = G.players.filter(p => p.id !== a.id);
       if (a.type === 'host_start' && G.phase === 'lobby' && G.players.length >= 2) { this.setupGame(); this.enter('intro'); return; }
       if (a.type === 'host_next') {
         if (G.phase === 'intro' && G.introStep < HELP.INTRO.length - 1) { G.introStep++; const s = HELP.INTRO[G.introStep]; this.say([s]); return this.changed(); }
         if (G.brief) return this.startTimed();
+        if (G.phase === 'duel') return this.duelNext();
+        if (G.phase === 'siege' && (G.siegeStep || 0) < 3) { G.siegeStep++; this.say([HELP.SIEGE_STEP[G.siegeStep]]); return this.changed(); }
         return this.advance();
       }
       this.changed();
@@ -213,6 +224,7 @@
       const G = this.G, R = this.R; G.brief = false;
       if (G.phase === 'secret') this.setDeadline(T.secret);
       if (G.phase === 'treasury') { R.tr.nextTickAt = now() + 4000 / this.speed; R.tr.startAt = now(); this.setDeadline(null); }
+      if (G.phase === 'duel') { const D = R.duel; D.running = true; D.startAt = now() + 3500; G.phaseStart = now(); this.say([HELP.BRIEF_START.duel]); return this.changed(); }
       this.say([HELP.BRIEF_START[G.phase]]);
       this.changed();
     }
@@ -240,7 +252,9 @@
         secret: () => this.enter('mg_intro'),
         mg_intro: () => this.enter('minigame'),
         minigame: () => this.enter('mg_result'),
-        mg_result: () => this.enter(ev === 'tax' ? 'tax' : 'tips'),
+        mg_result: () => this.enter('duel'),
+        duel: () => this.enter('duel_result'),
+        duel_result: () => this.enter(ev === 'treasury' ? 'tips' : 'council'),
         tax: () => this.enter('tax_result'),
         tax_result: () => this.enter('tips'),
         tips: () => { if (ev === 'tax') { this.scoreTaxTips(); this.enter('tips_result'); } else this.enter('treasury'); },
@@ -267,7 +281,7 @@
       const G = this.G;
       G.round = n; G.maxRounds = Math.max(G.maxRounds, n);
       const info = this.roundInfo(n);
-      this.R = { mg: info.mg, ev: info.ev, ready: new Set(), missionAct: {}, offers: {}, prophecy: {}, decoy: {}, mgPartial: {}, mgScores: {}, taxPay: {}, tips: {}, plans: {}, votes: {},
+      this.R = { mg: info.mg, ev: info.ev, duelGame: info.duel, ready: new Set(), missionAct: {}, offers: {}, prophecy: {}, decoy: {}, mgPartial: {}, mgScores: {}, taxPay: {}, tips: {}, plans: {}, votes: {},
                  mods: {}, effects: [], freeUnits: {}, ctx: {}, priv: {} };
       G.ann = [];
       this.drawMissions();
@@ -299,6 +313,11 @@
           const best = this.active().slice().sort((a, b) => R.mgScores[b.id] - R.mgScores[a.id])[0];
           this.narrate('mg_result');
           break; }
+        case 'duel': {
+          G.brief = true; this.setupDuel();
+          this.narrate('duel', [HELP.PHASE['duel_' + R.duelGame]]);
+          break; }
+        case 'duel_result': this.endDuel(); break;
         case 'tax': {
 
           const pc = this.cfg.tax.perCap[G.round - 1] || this.cfg.tax.perCap[2];
@@ -338,7 +357,7 @@
           this.R.ai = E.genAI(this.active(), G.round, this.r, this.cfg, { invasion: R.mods.invasion, bandits: R.mods.bandits || [] });
           this.narrate(G.round < this.cfg.pvpFromRound ? 'planning1' : 'planning2');
           break; }
-        case 'siege': this.runSiege(); this.narrate('siege'); break;
+        case 'siege': this.runSiege(); G.siegeStep = 0; G.help = 'siege'; this.say([HELP.SIEGE_STEP[0]]); break;
         case 'results': this.announceResults(); G.help = 'results'; break;
         case 'vote': this.narrate('vote'); break;
         case 'tips_result': this.say([HELP.OUTCOME.tips_res]); break;
@@ -350,9 +369,9 @@
           this.say([R.voteYes ? HELP.OUTCOME.vote_yes : HELP.OUTCOME.vote_no]);
           break; }
         case 'draw': {
-          const mg = this.r.pick(Object.keys(MG)), ev2 = this.r.pick(['tax', 'treasury']);
-          G.bonusPlan = { mg, ev: ev2 };
-          this.say(`Sorsolás! A ráadáskör minijátéka: ${MG[mg].name}. A közös esemény: ${ev2 === 'tax' ? 'Királyi adó' : 'Királyi kincstár'}.`);
+          const mg = this.r.pick(Object.keys(MG)), duel = this.r.pick(Object.keys(DUELS));
+          G.bonusPlan = { mg, duel, ev: 'treasury' };
+          this.say(`Sorsolás! A ráadáskör minijátéka: ${MG[mg].name}. A párbaj: ${DUELS[duel].name}. Utána a királyi kincstár jön.`);
           break; }
         case 'final': this.finalize(); break;
       }
@@ -393,7 +412,7 @@
         && (!m.leaderHunt || leaderGap >= 15)
         && m.id !== 'kardmester'                                    // a kezdő íjászok mindig védenek: nem teljesíthető
         && !(m.id === 'meztelen' && p.walls.some(w => w > 0))       // falat lebontani nem lehet
-        && !(m.id === 'latnok' && R.ev === 'tax' && G.round >= 3)); // „ki fizetett 0-t?” kérdésre nem mindig van válasz
+        && !(m.id === 'latnok' && R.ev !== 'treasury'));          // tippelés csak a kincstáras körben van
     }
     drawMissions() {
       for (const p of this.active()) {
@@ -462,6 +481,38 @@
         case 'feast': R.mods.lootersFeast = true; return { name: c.name, say: 'Fosztogatók ünnepe! A bejutott katonák több zsákmányt visznek.' };
         case 'mercy': setAll(E.sc_mercy(ps)); return { name: c.name, say: 'Királyi kegyelem! Mindenki visszakap két várpontot.' };
       }
+    }
+
+    // ---------- párbaj ----------
+    setupDuel() {
+      const R = this.R, rk = this.ranks();
+      const order = this.active().slice().sort((a, b) => rk[a.id] - rk[b.id] || this.r() - .5).map(p => p.id);
+      const pairs = []; for (let i = 0; i < order.length; i += 2) pairs.push([order[i], order[i + 1] || 'lovag']);   // páratlan létszámnál a Királyi lovag a pár
+      R.duel = { game: R.duelGame, pairs, seed: Math.floor(this.r() * 1e9), score: {}, finished: {}, running: false, startAt: null };
+      pairs.flat().forEach(id => R.duel.score[id] = 0);
+    }
+    // minden pár egyszerre játszik; a tablet (bíró) jelenti a meccsek végét
+    duelNext() { const D = this.R.duel; if (D.running) return; return this.advance(); }
+    duelResult(a) {
+      const D = this.R.duel, pi = a.pi | 0, pr = D.pairs[pi]; if (!D.running || !pr || D.finished[pi]) return;
+      const sa = Math.max(0, a.scores?.[0] | 0), sb = Math.max(0, a.scores?.[1] | 0);
+      D.score[pr[0]] = sa; D.score[pr[1]] = sb; D.finished[pi] = sa > sb ? pr[0] : sb > sa ? pr[1] : 'tie';
+      if (D.pairs.every((_, i) => D.finished[i])) D.running = false;
+      this.changed();
+    }
+    endDuel() {
+      const R = this.R, D = R.duel, c = this.cfg; D.prize = {}; D.running = false;
+      D.pairs.forEach((pr, pi) => {
+        const w = D.finished[pi], win = w && w !== 'tie' ? w : null;
+        for (const id of pr) {
+          if (id === 'lovag') continue;
+          const p = this.P(id), g = win == null ? Math.round((c.duelWin + c.duelLose) / 2) : id === win ? c.duelWin : c.duelLose;
+          p.gold += g; if (id === win) { p.vp += c.vp.duel; p.stats.duelsWon = (p.stats.duelsWon || 0) + 1; }
+          D.prize[id] = { gold: g, won: id === win, tie: win == null, vp: id === win ? c.vp.duel : 0 };
+          R.ctx[id] = { ...(R.ctx[id] || {}), duelWon: id === win };
+        }
+      });
+      this.narrate('duel_result');
     }
 
     // ---------- kincstár ----------
@@ -620,7 +671,7 @@
       const order = this.active().slice().sort((a, b) => b.vp - a.vp || b.gold - a.gold);
       G.final = order.map(p => ({ id: p.id, vp: p.vp, hpVp: p.finalHpVp, goldVp: p.finalGoldVp, gold: p.gold, hp: p.hp, missions: p.missionsDone.length }));
       const best = (f, label, unit) => { const m = Math.max(...this.active().map(f)); if (m <= 0) return null; return { label, who: this.active().filter(p => f(p) === m).map(p => p.name), value: m + unit }; };
-      G.awards = [best(p => p.stats.loot, 'Legnagyobb fosztogató', ' G'), best(p => p.stats.taxPaid, 'A király kedvence (legtöbb adó)', ' G'),
+      G.awards = [best(p => p.stats.loot, 'Legnagyobb fosztogató', ' G'), best(p => p.stats.duelsWon || 0, 'Párbajbajnok (legtöbb megnyert párbaj)', ''),
         best(p => p.stats.bestExit, 'Legvakmerőbb kincstári kiszálló', ' G'), best(p => p.missionsDone.length, 'Legtöbb teljesített küldetés', ''),
         best(p => p.stats.held, 'Bevehetetlen vár (legtöbb megvédett ostrom)', ' kör')].filter(Boolean);
       const w = order.filter(p => p.vp === order[0].vp && p.gold === order[0].gold);
@@ -638,7 +689,7 @@
           if (R.offers[p.id]?.kind !== 'targeted') R.prophecy[p.id] = this.r.pick(this.active().filter(q => q.id !== p.id)).id;
         }
         if (phase === 'tips') R.tips[p.id] = [0, 1].map(() => this.r.pick(this.active().filter(q => q.id !== p.id)).id);
-        if (['tax', 'tips', 'tips_result', 'planning', 'vote', 'mg_result', 'tax_result', 'treasury_result', 'results', 'siege'].includes(phase)) R.ready.add(p.id);
+        if (['tax', 'tips', 'tips_result', 'planning', 'vote', 'mg_result', 'tax_result', 'treasury_result', 'results', 'siege', 'duel_result'].includes(phase)) R.ready.add(p.id);
         if (phase === 'minigame') R.ready.add(p.id);
       }
     }
@@ -676,6 +727,9 @@
           exits: Object.entries(tr.exits).map(([id, e]) => ({ id, gain: e.tick < tr.close || tr.open ? e.gain : 0, tick: e.tick })),
           inside: this.active().filter(p => tr.exits[p.id] == null).map(p => p.id), closedAt: tr.open ? null : tr.close, allOut: !!tr.allOut };
       }
+      if ((G.phase === 'duel' || G.phase === 'duel_result') && R.duel) { const D = R.duel; v.duel = { game: D.game, name: DUELS[D.game].name, icon: DUELS[D.game].icon, pairs: D.pairs, running: D.running,
+        startAt: D.startAt, seed: D.seed, score: D.score, finished: D.finished, prize: G.phase === 'duel_result' ? D.prize : null, win: this.cfg.duelWin, lose: this.cfg.duelLose }; }
+      if (G.phase === 'siege') v.siegeStep = G.siegeStep || 0;
       if (G.phase === 'council') v.effects = R.effects.map(e => ({ name: e.name, say: e.say }));
       if (G.phase === 'vote_result') v.vote = R.voteCount && { ...R.voteCount, yes_: R.voteYes };
       if (G.phase === 'draw' || (G.round === 5)) v.bonusPlan = G.bonusPlan && { mgName: MG[G.bonusPlan.mg].name, ev: G.bonusPlan.ev };
@@ -687,7 +741,7 @@
         const rr = R.siege.results[p.id], sum = (k, f) => rr.sides.reduce((x, sd) => x + f(sd.log[k]), 0);
         const atk = l => l.ai.a + l.ai.s + l.hum.length, def = l => l.def.a + l.def.s;
         return { id: p.id, atk: [sum('start', atk), sum('afterRanged', atk), sum('end', atk)], def: [sum('start', def), sum('afterRanged', def), sum('end', def)],
-          breached: rr.breached, hpLost: rr.hpLost ?? rr.breached, held: rr.noBreach, lootLost: rr.lootLost, walls: (R.pre[p.id]?.walls || p.walls).filter(w => w).length };
+          breached: rr.breached, hpLost: rr.hpLost ?? rr.breached, held: rr.noBreach, lootLost: rr.lootLost, walls: (R.pre[p.id]?.walls || p.walls).filter(w => w).length, sides: rr.sides.map(f => f.log) };
       });
       return v;
     }
@@ -738,9 +792,10 @@
       gm.r.setState(d.rng); gm.G = { seen: {}, help: null, brief: false, introStep: 0, ...d.G }; gm.narrSeq = d.narrSeq; gm.councilTable = d.councilTable;
       gm.R = d.R && { ...d.R, ready: new Set(d.R.ready) };
       if (gm.G.phase === 'treasury' && gm.R?.tr?.open && !gm.G.brief) gm.R.tr.nextTickAt = now() + 4000 / gm.speed;
+      if (gm.G.phase === 'duel' && gm.R?.duel?.running) { const D = gm.R.duel; D.pairs.forEach((_, i) => D.finished[i] ||= 'tie'); D.running = false; }   // félbeszakadt párbaj: döntetlen
       return gm;
     }
   }
 
-  root.Korona = { GameMaster, COLORS, SIDES, MG, MISSIONS, COUNCIL, T };
+  root.Korona = { GameMaster, COLORS, SIDES, MG, DUELS, MISSIONS, COUNCIL, T };
 })(typeof window !== 'undefined' ? window : globalThis);

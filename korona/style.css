@@ -301,3 +301,38 @@ input:focus{outline:none;border-color:var(--gold)}
 .fort.clashing .side{animation:clashbg .6s ease-in-out infinite alternate}
 @keyframes clashbg{from{box-shadow:0 0 0 0 #f5c54200}to{box-shadow:0 0 18px 2px #f5c54266}}
 .howto summary{cursor:pointer;font-weight:800;font-size:17px}.howto ol{margin:8px 0 0;padding-left:20px;line-height:1.45}
+/* párbaj: a telefon egy nagy gomb */
+.duelpad{display:flex;flex-direction:column;min-height:calc(100vh - 130px)}
+.padbtn{flex:1;min-height:55vh;border-radius:28px;border:6px solid #0006;background:var(--c);color:#fff;font-size:64px;font-weight:900;letter-spacing:.05em;text-shadow:0 3px 0 #0008;box-shadow:0 10px 0 #0007,inset 0 0 0 4px #fff4;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.padbtn.hit{animation:padhit .18s}
+@keyframes padhit{50%{transform:translateY(8px) scale(.97);box-shadow:0 2px 0 #0007,inset 0 0 0 4px #fff8;filter:brightness(1.3)}}
+.duelvs h2{margin:4px 0}
+/* párbaj a tableten */
+.pairs{display:flex;flex-direction:column;gap:8px;margin:10px 0}.pairrow{display:flex;align-items:center;gap:12px;font-size:26px;justify-content:center}.pairrow .vs{font-size:30px}.pairrow .pn{color:var(--muted)}
+.duelgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;width:100%}
+.dcell{background:#0006;border-radius:14px;padding:8px;display:flex;flex-direction:column;align-items:center}
+.dnames{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;margin-bottom:6px}.dsc{font-size:28px;color:var(--gold2);min-width:70px;text-align:center}
+.dcv{border-radius:10px;background:#000}
+.dres{font-weight:800;color:var(--gold2);min-height:22px}
+.dhud{display:flex;justify-content:space-between;align-items:center;font-weight:900;font-size:20px;padding:4px 6px}.dhud b{font-size:34px;color:var(--gold2)}
+.pcv{display:block;margin:0 auto;border-radius:12px;max-width:100%;background:#000}
+.dhint{margin:6px 0;font-size:15px}
+.duelpad .padbtn{min-height:24vh}
+/* ostrom (SVG) */
+.ostromsvg{width:100%;max-width:240px;display:block;margin:0 auto}
+.ostromsvg.big{max-width:min(96vw,430px)}
+.ostromsvg .u{transition:opacity .4s}
+.ostromsvg .u.dead{opacity:.13}
+.ostromsvg .u.dying{animation:udie 1.2s 1.1s forwards}
+@keyframes udie{0%{opacity:1}30%{opacity:1;filter:brightness(2.2)}100%{opacity:.13}}
+.ostromsvg .u.march{animation:umarch 1.4s ease-out backwards}
+.ostromsvg .u.march.dying{animation:umarch 1.4s ease-out backwards,udie 1.2s 1.6s forwards}
+.ostromsvg .u.breach{animation:umarch 1.6s .3s ease-in backwards}
+@keyframes umarch{from{transform:translate(var(--fx),var(--fy))}}
+.ostromsvg .arrow{stroke:#fff;stroke-width:2;stroke-dasharray:6 200;animation:arrowfly .9s linear infinite}
+.ostromsvg .arrow.foe{stroke:#ff8a80}
+@keyframes arrowfly{from{stroke-dashoffset:0}to{stroke-dashoffset:-90}}
+.ostromsvg .clashfx{animation:clash .45s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:center}
+.ostromsvg .castle-hit{animation:pulse .6s 3}
+.whobox{font-size:15px;line-height:1.5}.sidewho{padding:3px 0;border-bottom:1px solid #ffffff14}.sidewho.pvp{background:#f5c54214;border-radius:6px;padding:4px 6px}
+.stage{overflow-y:auto;overflow-x:hidden;min-height:0}
