@@ -17,7 +17,7 @@
     szinkaosz:   { name: 'Színkáosz', target: 250, intro: 'Következik a Színkáosz! Érintsd meg a kért színt. Figyelj: néha a felirat jelentése, néha a betű színe a feladat. A végén a gombok is ugrálnak. Hiba esetén pontlevonás.' },
     szallitmany: { name: 'Hibás szállítmány', target: 200, intro: 'Következik a Hibás szállítmány! A rácsban egyetlen jel más, mint a többi. Találd meg minél gyorsabban. A rács egyre nagyobb lesz.' },
     futar:       { name: 'Királyi futár', target: 150, intro: 'Következik a Királyi futár! Egy útvonal villan fel a rácson. Jegyezd meg, és érintsd vissza a mezőket sorrendben. Az útvonal egyre hosszabb.' },
-    kovacs:      { name: 'Kovácsmester', target: 230, intro: 'Következik a Kovácsmester! A mutató ide-oda szalad. Üss akkor, amikor a zöld mezőben van. A mutató gyorsul, a zöld mező keskenyedik.' },
+    kovacs:      { name: 'Kovácsmester', target: 230, intro: 'Következik a Kovácsmester! A fehér mutató ide-oda szalad. Üss, amikor a zöld sávban van. Mellé ütés után 1 másodpercig nem üthetsz.' },
   };
   const ROUND_PLAN = [{ mg: 'szinkaosz', ev: 'tax' }, { mg: 'szallitmany', ev: 'treasury' }, { mg: 'futar', ev: 'tax' }, { mg: 'kovacs', ev: 'treasury' }];
 
@@ -29,7 +29,7 @@
     { id: 'onfelaldozo', name: 'Önfeláldozó', text: 'Ragadj bent a kincstárban, és ne essen el a várad (legalább 3 gépi támadó ellen).', gold: 0, ev: 'treasury', check: c => c.tr && c.tr.stuck && c.noBreach && c.aiTotal >= 3 },
     { id: 'fosveny', name: 'Fösvény', text: 'Fizess 0 G adót, és az adó mégis gyűljön össze.', gold: 80, ev: 'tax', check: c => c.tax && c.tax.paid === 0 && c.tax.success },
     { id: 'nagylelku', name: 'Nagylelkű', text: 'Fizess legalább másfélszeres fejkvótát adóba, és ne essen el a várad.', gold: 100, ev: 'tax', check: c => c.tax && c.tax.paid >= 1.5 * c.tax.perCap && c.noBreach },
-    { id: 'latnok', name: 'Látnok', text: 'Mindkét tipped legyen helyes ebben a körben.', gold: 80, check: c => c.tipsCorrect >= 2 },
+    { id: 'latnok', name: 'Jó szimat', text: 'Mindkét tipped legyen helyes ebben a körben.', gold: 80, check: c => c.tipsCorrect >= 2 },
     { id: 'hodito', name: 'Hódító', text: 'Legalább 2 katonád jusson be egy ellenfél várába.', gold: 100, minRound: 2, check: c => c.sentSurvivors >= 2 },
     { id: 'portyazo', name: 'Gazdag portyázó', text: 'Rabolj legalább 120 G-t, és maradjon legalább 1 védőd otthon.', gold: 100, minRound: 2, check: c => c.lootGain >= 120 && c.defLeft >= 1 },
     { id: 'meztelen', name: 'Meztelen vár', text: 'Egyik oldalon se legyen falad, legalább 3 gépi támadó jöjjön, és ne essen el a várad.', gold: 80, minRound: 2, check: c => c.noWalls && c.aiTotal >= 3 && c.noBreach },
@@ -596,7 +596,7 @@
       for (const p of fell) {
         const rr = res.results[p.id];
         const robbers = res.announcements.filter(a => a.type === 'rob' && a.from === p.id);
-        let t = `${p.name} várába ${rr.breached} ellenség tört be`;
+        let t = `${p.name} várába ${rr.breached} ellenség tört be (−${rr.hpLost ?? rr.breached} várpont)`;
         const humanLoot = robbers.reduce((x, a) => x + a.gold, 0), aiLoot = Math.max(0, (rr.lootLost || 0) - humanLoot);
         if (robbers.length) t += ', ' + robbers.map(a => `${this.name(a.by)} ${a.gold} aranyat rabolt tőle`).join(', ');
         if (aiLoot) t += `${robbers.length ? ', és ' : ', '}a gépi rablók ${aiLoot} aranyat vittek el`;
@@ -682,6 +682,13 @@
       if (G.phase === 'final') { v.final = G.final; v.awards = G.awards; v.history = G.history; }
       if (G.phase === 'results') v.robs = R.siege.announcements.filter(a => a.type === 'rob');
       if (G.phase === 'planning') v.mods = { strike: !!R.mods.strike, halfWalls: !!R.mods.halfWalls };
+      // ostrom: váranként az összesített létszámok a tábla animációjához (a sereg felállása ekkor már nem titok)
+      if (G.phase === 'siege' && R.siege) v.siegeAll = this.active().map(p => {
+        const rr = R.siege.results[p.id], sum = (k, f) => rr.sides.reduce((x, sd) => x + f(sd.log[k]), 0);
+        const atk = l => l.ai.a + l.ai.s + l.hum.length, def = l => l.def.a + l.def.s;
+        return { id: p.id, atk: [sum('start', atk), sum('afterRanged', atk), sum('end', atk)], def: [sum('start', def), sum('afterRanged', def), sum('end', def)],
+          breached: rr.breached, hpLost: rr.hpLost ?? rr.breached, held: rr.noBreach, lootLost: rr.lootLost, walls: (R.pre[p.id]?.walls || p.walls).filter(w => w).length };
+      });
       return v;
     }
     privateView(pid) {
@@ -712,7 +719,7 @@
       }
       if (G.phase === 'siege' || G.phase === 'results') {
         const rr = R.siege.results[pid];
-        v.siege = { sides: rr.sides.map(f => f.log), breached: rr.breached, kills: rr.kills, lootLost: rr.lootLost, lootGain: rr.lootGain, interest: rr.interest,
+        v.siege = { sides: rr.sides.map(f => f.log), breached: rr.breached, hpLost: rr.hpLost ?? rr.breached, kills: rr.kills, lootLost: rr.lootLost, lootGain: rr.lootGain, interest: rr.interest,
           vpGain: rr.vpGain, robbed: rr.robbed, raidedBy: rr.raidedBy, sentSurvivors: rr.sentSurvivors, sentLost: rr.sentLost, wallsDecayed: rr.wallsDecayed,
           atk: R.finalPlans[pid].atk };
         if (G.phase === 'results') v.mission = R.missionResults?.[pid] || null;

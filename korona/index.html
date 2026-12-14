@@ -34,7 +34,7 @@ function keepAwake() { if (document.visibilityState === 'visible' && navigator.w
 keepAwake(); document.addEventListener('visibilitychange', keepAwake);
 
 const PHASE = { lobby: 'Várakozás', intro: 'Bevezető', secret: '🤫 Titkos fázis', mg_intro: '🎮 Minijáték', minigame: '🎮 Minijáték', mg_result: '🎮 Eredmény',
-  tax: '👑 Királyi adó', tax_result: '👑 Királyi adó', tips: '🔮 Tippelés', tips_result: '🔮 Tippek', treasury: '💰 Kincstár', treasury_result: '💰 Kincstár', council: '🕯️ Árnyéktanács',
+  tax: '👑 Királyi adó', tax_result: '👑 Királyi adó', tips: '🎯 Tippelés', tips_result: '🎯 Tippek', treasury: '💰 Kincstár', treasury_result: '💰 Kincstár', council: '🕯️ Árnyéktanács',
   planning: '🛡️ Haditervezés', siege: '⚔️ Ostrom', results: '📜 Eredmények', vote: '🎲 Ráadáskör?', vote_result: '🎲 Ráadáskör?', draw: '🎲 Sorsolás', final: '🏆 Végeredmény' };
 
 // ---------- fejléc, időzítő ----------
@@ -122,7 +122,7 @@ const VIEWS = {
   mg_result: () => ({ html: `<div class="card center pop"><p class="muted">Jutalmad</p><div class="big-num">+${priv.you.lastIncome} 💰</div><p>${priv.mgRaw ?? 0} pontot értél el.</p></div>`, bar: readyBar() }),
   tax: () => taxView(),
   tips_result: () => { const t = pub.tipResult, mine = priv.priv?.tipsCorrect || 0;
-    return { html: `<div class="card center pop"><div style="font-size:54px">🔮</div><h2>${mine ? `${mine} helyes tipp!` : 'Most nem talált a tipped.'}</h2>${mine ? `<p class="gold"><b>+${25 * mine} arany · +${5 * mine} ⭐</b></p>` : ''}</div>
+    return { html: `<div class="card center pop"><div style="font-size:54px">🎯</div><h2>${mine ? `${mine} helyes tipp!` : 'Most nem talált a tipped.'}</h2>${mine ? `<p class="gold"><b>+${25 * mine} arany · +${5 * mine} ⭐</b></p>` : ''}</div>
       ${t ? t.qs.map((q, i) => `<div class="card"><b>${i + 1}. ${esc(q)}</b><p>✅ ${t.correct[i].length ? t.correct[i].map(pn).join(' ') : 'nincs helyes válasz'}</p></div>`).join('') : ''}`, bar: readyBar() }; },
   tax_result: () => {
     const t = pub.tax, loss = priv.priv.taxLoss ?? 0, paid = priv.taxPaid ?? 0;
@@ -133,7 +133,8 @@ const VIEWS = {
   tips: () => tipsView(),
   treasury: () => treasuryView(),
   treasury_result: () => treasuryView(),
-  council: () => ({ html: `${todo('📺', 'Nézd a tabletet: mit döntött az Árnyéktanács?')}<div class="card center"><div style="font-size:56px">🕯️</div><h2>Az Árnyéktanács</h2>
+  council: () => ({ html: `${todo('📺', 'Nézd a tabletet: mit döntött az Árnyéktanács? Most nincs teendőd.')}<div class="card center"><div style="font-size:56px">🕯️</div><h2>Az Árnyéktanács</h2>
+     <p class="small">${priv.councilMine ? (priv.councilMine.accepted ? '🤫 A te ajánlatodat <b>elfogadtad</b> — a hatása az alábbiak között van.' : '🤫 A te ajánlatodat <b>elutasítottad</b> (vagy nem volt rá pénzed).') : 'A te leveled most csak álca volt: neked nem volt ajánlatod.'}</p>
      ${(pub.effects || []).length ? pub.effects.map(e => `<div class="card gold fadein" style="text-align:left"><h3>${esc(e.name)}</h3><p>${esc(e.say)}</p></div>`).join('') : '<p>Ebben a körben csend volt.</p>'}</div>` }),
   results: () => resultsView(),
   vote: () => ({ html: `${todo('🗳️', 'Szavazz: legyen ráadáskör?', priv.myVote != null)}<div class="card center"><div style="font-size:60px">🎲</div><h2>Játsszunk még egy kört?</h2><p>A pénz és a sereg megmarad, a végén az arany is pontot ér.</p>
@@ -167,10 +168,11 @@ function secretView() {
       <p>Ára: <b>${cost} G</b>${can ? '' : ' — <b style="color:#a01010">nincs rá elég pénzed</b>'}</p>
       <div class="grid2"><button class="${L.decided && L.accept ? 'sel' : ''}" ${can ? '' : 'disabled'} onclick="${act(true)}">Elfogadom</button>
       <button class="${L.decided && L.accept === false ? 'sel' : ''}" onclick="${act(false)}">Elutasítom</button></div>
-      <p class="muted small">Ha nem döntesz, ${note}.</p></div>`;
+      <p class="muted small">Ha nem döntesz, ${note}.</p>
+      <div class="lettermine ${real ? 'real' : ''}">${real ? `✅ <b>Ez valódi ajánlat neked.</b> A döntésed számít: ha elfogadod${cost ? `, fizetsz ${cost} aranyat, és` : ','} a hatása a tanács döntése után életbe lép. Senki nem tudja meg, hogy te voltál.` : '💤 <b>Ez most csak álca-levél.</b> A döntésed nem számít semmit. Nyomj meg egy gombot, hogy kívülről ne látsszon a különbség.'}</div></div>`;
     const sel = targeted ? L.target : priv.prophecy;
     const onPick = id => targeted ? `send({type:'offer',accept:${L.decided ? !!L.accept : true},target:'${id}'})` : `send({type:'prophecy',target:'${id}'})`;
-    letter += `<div class="card"><h3>${targeted ? '🎯 Kire vonatkozzon?' : '🔮 Jóslat: kinek a várába törnek be a legtöbben? (+10 G)'}</h3>
+    letter += `<div class="card"><h3>${targeted ? '🎯 Kire vonatkozzon?' : '🎯 Tipp: kinek a várába törnek be a legtöbben? (+10 G)'}</h3>
       <div class="grid2">${others().map(p => pick(p.id, sel === p.id, onPick(p.id))).join('')}</div></div>`;
   }
   const act = priv.activeMission;
@@ -199,7 +201,7 @@ function taxView() {
 }
 function tipsView() {
   const my = priv.myTips || [null, null], n = my.filter(Boolean).length;
-  return { html: `${todo('🔮', `Tippelj mindkét kérdésre! (${n}/2) Helyes tipp: +25 G és +5 ⭐`, n === 2)}` + pub.tipQs.map((q, i) => `<div class="card"><h3>${i + 1}. ${esc(q)}</h3>
+  return { html: `${todo('🎯', `Tippelj mindkét kérdésre! (${n}/2) Helyes tipp: +25 G és +5 ⭐`, n === 2)}` + pub.tipQs.map((q, i) => `<div class="card"><h3>${i + 1}. ${esc(q)}</h3>
     <div class="grid2">${others().map(p => pick(p.id, my[i] === p.id, `send({type:'tip',q:${i},target:'${p.id}'})`)).join('')}</div></div>`).join(''), bar: readyBar('Kész ✔') };
 }
 function treasuryView() {
@@ -316,11 +318,17 @@ function renderPlanning(app) {
     <div class="jump"><a href="#s1">1. Vétel</a><a href="#s2">2. Vár</a>${priv.pvp ? '<a href="#s3">3. Támadás</a>' : ''}</div>
     <div class="section-h" id="s1"><span class="n">1</span> Vásárolj</div>
     <div class="shop">
-      <div class="unit"><div class="uh"><span class="ui">🏹</span><span class="un">Íjász · ${pr.archer} G</span></div><div class="ud">Előre lő. 1 nyíltól meghal.</div>${ctr('', draft.buy.a, `PL.buy('a',-1)`, `PL.buy('a',1)`, draft.buy.a > 0, canBuy(pr.archer))}</div>
-      <div class="unit"><div class="uh"><span class="ui">🛡️</span><span class="un">Kardos · ${pr.sword} G</span></div><div class="ud">Pajzsos: 2 nyíl kell hozzá, 2 íjászt ér.</div>${ctr('', draft.buy.s, `PL.buy('s',-1)`, `PL.buy('s',1)`, draft.buy.s > 0, canBuy(pr.sword))}</div>
+      <div class="unit"><div class="uh"><span class="ui">🏹</span><span class="un">Íjász · ${pr.archer} G</span></div><div class="ud">Az ostrom elején lő: minden íjász leterít egy támadó íjászt (a kardoshoz 2 nyíl kell). Gyenge: 1 nyíl elég neki.</div>${ctr('', draft.buy.a, `PL.buy('a',-1)`, `PL.buy('a',1)`, draft.buy.a > 0, canBuy(pr.archer))}</div>
+      <div class="unit"><div class="uh"><span class="ui">🛡️</span><span class="un">Kardos · ${pr.sword} G</span></div><div class="ud">Pajzsos: 2 nyíl kell a leterítéséhez. Közelharcban egy kardos két íjászt is legyőz.</div>${ctr('', draft.buy.s, `PL.buy('s',-1)`, `PL.buy('s',1)`, draft.buy.s > 0, canBuy(pr.sword))}</div>
     </div>
     ${priv.embargo ? '<p class="red"><b>Embargó:</b> legfeljebb 3 katonát vehetsz.</p>' : ''}
     ${priv.freeUnits ? `<div class="card gold"><b>🎁 Ingyen katona (az adóért)</b><div class="grid2" style="margin-top:8px"><button class="${draft.free.a ? 'sel' : ''}" onclick="PL.free('a')">🏹 Íjász</button><button class="${draft.free.s ? 'sel' : ''}" onclick="PL.free('s')">🛡️ Kardos</button></div></div>` : ''}
+    <details class="card howto"><summary>❓ Hogyan zajlik az ostrom?</summary><ol class="small">
+      <li>A támadók 2–4 oldalról jönnek; hogy honnan, azt előre nem tudod.</li>
+      <li><b>Nyílzápor:</b> a védő íjászaid lőnek a támadókra, a támadó íjászok a védőidre. A fal felfogja a támadó nyilak egy részét (🪵 1, 🧱 3).</li>
+      <li><b>Közelharc:</b> kardos a kardos ellen, egy kardos két íjászt ér.</li>
+      <li>Aki támadó ezután is áll, <b>betör</b>: egyenként 1 ❤️ (egy ostromban legfeljebb 4), és aranyat rabolnak.</li>
+      <li>Ha senki nem tört be: <b>+10 ⭐</b>.</li></ol></details>
     <div class="section-h" id="s2"><span class="n">2</span> Védd a várad</div>
     <p class="muted small" style="margin:0 2px 8px">Az új katonák automatikusan a leggyengébb oldalra kerülnek. Fal: 🪵 kerítés 1, 🧱 kőfal 3 nyilat fog fel.</p>
     <div class="fort">${[0, 1, 2, 3].map(sideCard).join('')}<div class="core">🏰</div></div>
@@ -367,8 +375,8 @@ function drawSiege(app) {
   };
   app.innerHTML = `<div class="stages">${STG.map((s, k) => `<span class="${k === stage ? 'on' : k < stage ? 'past' : ''}">${s}</span>`).join('')}</div>
     <div class="stagebar pop">${labels[stage]}</div>
-    ${stage === 3 ? `<div class="sumstrip ${S.breached ? 'red' : 'green'}">${S.breached ? `−${S.breached} ❤️` : '+10 ⭐'}${S.lootLost ? ` · −${S.lootLost} G` : ''}${S.lootGain ? ` · <span class="gold">+${S.lootGain} G zsákmány</span>` : ''} · <span class="gold">+${S.interest} G kamat</span></div>` : ''}
-    <div class="fort">${S.sides.map(sideHtml).join('')}<div class="core">🏰</div></div>
+    ${stage === 3 ? `<div class="sumstrip ${S.breached ? 'red' : 'green'}">${S.breached ? `−${S.hpLost ?? S.breached} ❤️` : '+10 ⭐'}${S.lootLost ? ` · −${S.lootLost} G` : ''}${S.lootGain ? ` · <span class="gold">+${S.lootGain} G zsákmány</span>` : ''} · <span class="gold">+${S.interest} G kamat</span></div>` : ''}
+    <div class="fort ${stage === 2 ? 'clashing' : ''}" style="position:relative">${S.sides.map(sideHtml).join('')}<div class="core">${stage === 3 && S.breached ? '🔥' : '🏰'}</div>${stage === 1 ? '<span class="volley big"><i>➶</i><i>➶</i><i>➶</i><i>➶</i><i>➶</i><i>➶</i><i>➶</i></span>' : ''}</div>
     <div class="legend"><span><span class="u" style="background:#2f7d4f;width:18px;height:18px"></span> a te katonáid</span><span><span class="u" style="background:#5b6170;width:18px;height:18px"></span> gépi sereg</span><span>színes: játékosok</span></div>
     <div id="sumAnchor"></div>${stage === 3 ? siegeSummary(S) : ''}`;
   if (stage === 3 && prev >= 0) setTimeout(() => $('#sumAnchor')?.scrollIntoView({ behavior: 'smooth' }), 1500);   // az összesítés a hajtás alatt van
@@ -376,7 +384,7 @@ function drawSiege(app) {
 function siegeSummary(S) {
   const rob = Object.entries(S.raidedBy || {});
   return `<div class="card fadein"><h3>Összesítés</h3>
-    <p style="font-size:20px">${S.breached ? `💔 <b class="red">−${S.breached} várpont</b>` : '🏰 <b class="green">Nem tört be senki: +10 ⭐</b>'}${S.kills >= 5 ? ' · ⚔️ Vitéz védő: +5 ⭐' : ''}</p>
+    <p style="font-size:20px">${S.breached ? `💔 ${S.breached} támadó tört be: <b class="red">−${S.hpLost ?? S.breached} várpont</b>${S.breached > (S.hpLost ?? S.breached) ? ' <span class="muted small">(egy ostrom legfeljebb 4-et visz el)</span>' : ''}` : '🏰 <b class="green">Nem tört be senki: +10 ⭐</b>'}${S.kills >= 5 ? ' · ⚔️ Vitéz védő: +5 ⭐' : ''}</p>
     ${S.lootLost ? `<p>💸 Elraboltak tőled <b class="red">${S.lootLost} G</b>-t${rob.length ? ': ' + rob.map(([id, k]) => `${pn(id)} (${k} katona)`).join(' ') : ''}.</p>` : ''}
     ${S.atk ? `<p>⚔️ Támadásod ${pn(S.atk.target)} ellen: <b>${S.sentSurvivors}</b> katonád jutott be${S.lootGain ? `, zsákmány: <b class="gold">${S.lootGain} G</b>` : ''}; elesett ${S.sentLost}.${S.sentSurvivors ? ' +5 ⭐' : ''}</p>` : ''}
     <p>🏦 Kamat a megmaradt pénzedre: <b class="gold">+${S.interest} G</b></p>${S.wallsDecayed ? '<p class="red">A várad elesett: minden fal egy szintet romlott.</p>' : ''}</div>`;
@@ -385,7 +393,7 @@ function resultsView() {
   const m = priv.mission;
   return { html: `${priv.siege ? siegeSummary(priv.siege) : ''}
     ${m ? `<div class="mission ${m.ok ? 'on' : ''}"><b style="font-size:19px">${m.ok ? '✅' : '❌'} Küldetés: ${esc(m.name)}</b><p>${m.ok ? `+${m.gold} G, +15 ⭐` : 'Most nem sikerült.'}</p></div>` : ''}
-    ${priv.priv.prophecyHit ? '<div class="card gold">🔮 <b>A jóslatod bevált! +10 G</b></div>' : ''}
+    ${priv.priv.prophecyHit ? '<div class="card gold">🎯 <b>Bevált a tipped: tényleg oda törtek be a legtöbben! +10 G</b></div>' : ''}
     <div class="card"><h3>📜 A kör eseményei</h3>${(pub.ann || []).map(l => `<p>${esc(l)}</p>`).join('')}</div>`, bar: readyBar() };
 }
 function finalView() {

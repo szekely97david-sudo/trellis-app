@@ -118,24 +118,35 @@
   }
 
   // ---------- 4. Kovácsmester ----------
+  // A mutató ide-oda szalad; akkor üss, amikor a zöldben van. Mellé ütés után 1 mp-ig nem lehet újra ütni
+  // (így a folyamatos nyomkodás nem éri meg). A zöld sáv csak sikeres ütés után költözik, és a gyorsulás mérsékelt.
   function kovacs(el, opt) {
     return base(el, '🔨 Kovácsmester', opt, api => {
-      let hits = 0, phase0 = performance.now(), period = 1600, green = 0.16, center = .5, lockedUntil = 0, raf;
+      let hits = 0, phase0 = performance.now(), period = 1700, green = 0.18, center = .5, lockedUntil = 0, raf;
       const r = mk(opt.seed + 3);
-      api.body.innerHTML = `<div class="forge"><div class="y"></div><div class="g"></div><div class="ptr"></div></div><button class="big primary" style="height:140px;font-size:34px">🔨 ÜTÉS!</button><p class="center" id="kres" style="font-size:22px;font-weight:800">&nbsp;</p><p class="center muted small">🟩 zöld: +10 · 🟨 sárga: +3 · 🟥 piros: semmi</p>`;
-      const y = api.body.querySelector('.y'), g = api.body.querySelector('.g'), ptr = api.body.querySelector('.ptr'), res = api.body.querySelector('#kres');
-      function layout() { const yw = green * 2.6; y.style.left = (center - yw / 2) * 100 + '%'; y.style.width = yw * 100 + '%'; g.style.left = (center - green / 2) * 100 + '%'; g.style.width = green * 100 + '%'; }
+      api.body.innerHTML = `<p class="center" style="font-size:19px;margin:4px 0 10px">Üss, amikor a <b style="color:#4caf50">fehér mutató</b> a <b style="color:#4caf50">ZÖLD</b> sávban van!</p>
+        <div class="forge"><div class="y"></div><div class="g"></div><div class="ptr"></div></div>
+        <button class="big primary" style="height:140px;font-size:34px">🔨 ÜTÉS!</button><p class="center" id="kres" style="font-size:22px;font-weight:800;min-height:30px">&nbsp;</p>
+        <p class="center muted small">🟩 zöld: +10 · 🟨 sárga: +3 · 🟥 mellé: 1 mp-ig nem üthetsz</p>`;
+      const y = api.body.querySelector('.y'), g = api.body.querySelector('.g'), ptr = api.body.querySelector('.ptr'), res = api.body.querySelector('#kres'), btn = api.body.querySelector('button');
+      function layout() { const yw = green * 2.4; y.style.left = (center - yw / 2) * 100 + '%'; y.style.width = yw * 100 + '%'; g.style.left = (center - green / 2) * 100 + '%'; g.style.width = green * 100 + '%'; }
       function pos(t) { const x = ((t - phase0) % period) / period; return x < .5 ? x * 2 : 2 - x * 2; }
-      function loop() { ptr.style.left = pos(performance.now()) * 100 + '%'; raf = requestAnimationFrame(loop); }
+      function loop() {
+        const t = performance.now(); ptr.style.left = pos(t) * 100 + '%';
+        const lk = t < lockedUntil; btn.disabled = lk; btn.style.opacity = lk ? .45 : 1;
+        if (lk) btn.textContent = '⏳ ' + ((lockedUntil - t) / 1000).toFixed(1) + ' mp'; else if (btn.textContent !== '🔨 ÜTÉS!') btn.textContent = '🔨 ÜTÉS!';
+        raf = requestAnimationFrame(loop);
+      }
       layout(); loop();
-      api.body.querySelector('button').onpointerdown = () => {
+      btn.onpointerdown = () => {
         const t = performance.now(); if (t < lockedUntil || api.locked) return;
-        lockedUntil = t + 500;
         const x = pos(t), d = Math.abs(x - center);
-        if (d <= green / 2) { api.good(10); res.textContent = 'Tökéletes! +10'; }
-        else if (d <= green * 1.3) { api.good(3); res.textContent = 'Jó! +3'; }
-        else { res.textContent = 'Mellé…'; }
-        hits++; period = Math.max(650, 1600 - hits * 35); green = Math.max(.06, .16 - hits * .004); center = .25 + r() * .5; layout();
+        if (d <= green / 2) { api.good(10); res.textContent = 'Tökéletes! +10'; res.style.color = '#4caf50'; }
+        else if (d <= green * 1.2) { api.good(3); res.textContent = 'Jó! +3'; res.style.color = '#f5c542'; }
+        else { lockedUntil = t + 1000; res.textContent = 'Mellé! 1 mp szünet'; res.style.color = '#e0383e'; return; }
+        lockedUntil = t + 250;
+        // csak sikeres ütés után nehezedik, és csak mérsékelten: legfeljebb kb. kétszer olyan gyors lesz
+        hits++; period = Math.max(950, 1700 - hits * 25); green = Math.max(.10, .18 - hits * .003); center = .25 + r() * .5; layout();
       };
       return () => cancelAnimationFrame(raf);
     });

@@ -5,15 +5,15 @@
 
   const CONFIG = {
     startGold: 0, startHp: 10, startArchers: 2, startSwords: 2,
-    baseIncome: 150, skillIncomeMax: 200,
-    archerCost: 50, swordCost: 50, fenceCost: 40, stoneCost: 90, upgradeCost: 50,
+    baseIncome: 200, skillIncomeMax: 200,
+    archerCost: 40, swordCost: 50, fenceCost: 40, stoneCost: 90, upgradeCost: 50,
     swordArrows: 2,                 // ennyi nyíl kell egy kardoshoz (pajzs)
     wallBlock: [0, 1, 3],
     aiLootPerSurvivor: 20, humanLootPerSurvivor: 60,
     lootCapRatio: 0.75,
     lootRankBonus: 0.10,            // B5: rangsorhelyenként +10% zsákmányigény a hátrébb állóknak
     leaderBounty: 1.5,              // B6
-    interestRate: 1.0, interestCap: null, goldCap: null,
+    interestRate: 0.5, interestCap: 100, goldCap: null,
     maxSendPerPlayer: 6,
     pvpFromRound: 2, scFromRound: 2,   // 1. kör tanulókör
     incomingCapByTier: [5, 8, 10, 14],   // B4
@@ -22,13 +22,14 @@
     aiBase: [[2, 3], [3, 4], [4, 5], [5, 6], [6, 8]],   // nincs hírszerzés -> kisebb, szétszórtabb gépi sereg (szim. 2)
     aiSides: [[2, 3], [2, 3], [3, 4], [3, 4], [4, 4]],
     aiArcherRatio: [0.25, 0.45],
-    vp: { hp: 10, noBreach: 10, heroicKills: 5, heroicThreshold: 5, raid: 5, tip: 5, taxQuota: 5, mission: 15 },
+    vp: { hp: 5, noBreach: 10, heroicKills: 5, heroicThreshold: 5, raid: 5, tip: 5, taxQuota: 5, mission: 15 },
     tax: { perCap: [60, 0, 80, 0, 80], fine: [100, 0, 120, 0, 120] },
     treasuryP: [0, .02, .04, .06, .09, .12, .16, .20, .25, .32, .40, .50, .65, .80, 1],
     treasuryStep: 20,
     wallsDecayOnZeroHp: 'all',      // 'all' = v0.5 szabály
     wealthTaxByRank: [0.5, 0.3, 0.2],   // 1. hely, 2. hely, többiek
     goldPerVp: 25,                  // a játék legvégén: minden 25 G = 1 VP
+    hpLossCap: 4,                   // egy ostromban legfeljebb ennyi várpont veszhet el
   };
 
   // ---------- véletlen ----------
@@ -193,7 +194,8 @@
     for (const p of players) {
       const q = P[p.id], rr = res[p.id];
       const wasZero = q.hp === 0;
-      q.hp = Math.max(0, q.hp - rr.breached);
+      rr.hpLost = Math.min(q.hp, rr.breached, cfg.hpLossCap ?? 99);   // egy ostrom legfeljebb ennyi várpontot vihet el
+      q.hp -= rr.hpLost;
       rr.wallsDecayed = false;
       if (rr.breached > 0 && q.hp === 0 && cfg.wallsDecayOnZeroHp === 'all') { q.walls = q.walls.map(w => Math.max(0, w - 1)); rr.wallsDecayed = true; }
       rr.hpZeroNow = !wasZero && q.hp === 0;

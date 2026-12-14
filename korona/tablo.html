@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>A Korona Ára — Tábla</title><link rel="stylesheet" href="style.css"></head>
+<title>A Korona Ára — Tábla</title><link rel="stylesheet" href="style.css"><link rel="manifest" href="tablo.webmanifest"><link rel="apple-touch-icon" href="ikon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0c121b"></head>
 <body>
 <div class="tablo">
   <div class="thead">
@@ -11,11 +12,13 @@
   </div>
   <div class="main">
     <div class="stage" id="stage"><div id="stageMain" style="display:flex;flex-direction:column;align-items:center;width:100%"></div><div id="stageReady"></div></div>
+    <div class="narrcap needtap" id="narrCap">👆 Érintsd meg a képernyőt, hogy a narrátor megszólalhasson.</div>
     <div class="helpbox" id="help"></div>
     <div class="hostbar">
       <button id="btnNew" class="ghost small">🗑 Új játék</button>
       <button id="btnVoice" class="ghost">🔊 Hang: BE</button>
       <button id="btnAgain" class="ghost">🔁 Elmondja újra</button>
+      <button id="btnFull" class="ghost" title="Teljes képernyő">⛶ Teljes képernyő</button>
       <span class="muted grow small" id="joinInfo" style="text-align:center"></span>
       <button id="btnNext" class="primary nextbtn">Tovább ▶</button>
     </div>
@@ -26,10 +29,12 @@
 <script>
 'use strict';
 const qs = new URLSearchParams(location.search);
-const room = qs.get('room') || Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPRSTUVZ'[Math.floor(Math.random() * 20)]).join('');
+const lastRoom = (() => { try { const r = localStorage.getItem('korona-last-room'); return r && localStorage.getItem('korona-save-' + r) ? r : null; } catch (e) { return null; } })();
+const room = qs.get('room') || lastRoom || Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPRSTUVZ'[Math.floor(Math.random() * 20)]).join('');
 if (!qs.get('room')) { qs.set('room', room); history.replaceState(null, '', '?' + qs); }
 const speed = +(qs.get('speed') || 1);
 const SAVE = 'korona-save-' + room;
+try { localStorage.setItem('korona-last-room', room); } catch (e) {}
 const net = KoronaNet.open(room, 'host');
 const C = Korona.COLORS, SIDES = Korona.SIDES, SHORT = ['É', 'K', 'D', 'Ny'];
 // mentett játék folytatása (a tablet frissítése után)
@@ -71,61 +76,85 @@ function nextLabel() {
 document.getElementById('btnNew').onclick = () => { if (confirm('Biztosan új játékot kezdesz? A mostani állás elvész.')) { clearTimeout(saveT); localStorage.removeItem(SAVE); Promise.resolve(net.clearGame()).catch(() => {}).finally(() => location.reload()); } };
 
 // ---------- narrátor ----------
-// Minden narráció részekből áll: {id, text}. Ha van hang/<id>.mp3 (emberi felvétel), azt játssza le,
-// ha nincs, a böngésző magyar gépi hangja olvassa fel, mondatonként (egyben a hosszú szöveg félbeszakad).
-let voiceOn = true, lastSeq = 0, huVoice = null, curNarr = null, narrTok = 0, audioEl = null, speaking = false, keepIv = null;
-const missingClip = new Set();
+// Minden narráció részekből áll: {id, text}. Az állandó szövegekhez előre elkészített hangfájl van (hang/<id>.mp3,
+// a hang/lista.json sorolja fel); ezt EGYETLEN, az első érintéskor feloldott lejátszó játssza le, így a tablet
+// böngészője nem tilthatja le. A változó szöveget (nevek, eredmények) a böngésző gépi hangja olvassa fel, mondatonként.
+// Közben a szöveg feliratként is látszik, így akkor sem marad senki információ nélkül, ha a hang elakad.
+let voiceOn = true, lastSeq = 0, huVoice = null, curNarr = null, narrTok = 0, speaking = false, clipSet = new Set(), ttsOk = null;
+const player = new Audio(); player.preload = 'auto';
+fetch('hang/lista.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).then(j => { clipSet = new Set(Object.keys(j)); }).catch(() => {});
 function pickVoice() { const vs = speechSynthesis.getVoices(); huVoice = vs.find(v => /^hu/i.test(v.lang) && /natural|online|neural/i.test(v.name)) || vs.find(v => /^hu/i.test(v.lang)) || null; }
 if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
 function setVoiceBtn() { document.getElementById('btnVoice').textContent = voiceOn ? '🔊 Hang: BE' : '🔇 Hang: KI'; }
 document.getElementById('btnVoice').onclick = () => { voiceOn = !voiceOn; setVoiceBtn(); if (!voiceOn) stopNarr(); else if (curNarr) playNarr(curNarr); };
 document.getElementById('btnAgain').onclick = () => { unlockAudio(); if (curNarr) playNarr(curNarr); };
-// a böngésző csak érintés után enged hangot: az első gombnyomás „feloldja”
+// a böngésző csak érintés után enged hangot: az első érintés „feloldja” a lejátszót és a felolvasót
 let unlocked = false;
 function unlockAudio() {
   if (unlocked) return; unlocked = true;
+  if (!speaking) try { player.muted = true; player.src = 'hang/start_secret.mp3'; player.play().then(() => { if (player.muted) { player.pause(); player.muted = false; } }).catch(() => { player.muted = false; }); } catch (e) { player.muted = false; }
   try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) {}
-  try { const a = new Audio(); a.muted = true; a.play().catch(() => {}); } catch (e) {}
+  document.getElementById('narrCap').classList.remove('needtap');
 }
 document.addEventListener('pointerdown', unlockAudio, { capture: true });
 function stopNarr() {
-  narrTok++; speaking = false; clearInterval(keepIv);
-  if (audioEl) { audioEl.pause(); audioEl = null; }
+  narrTok++; speaking = false;
+  try { player.pause(); } catch (e) {}
   try { speechSynthesis.cancel(); } catch (e) {}
   narrUi();
 }
-function narrUi() { document.getElementById('help')?.classList.toggle('talking', speaking); }
+function narrUi(text) {
+  document.getElementById('help')?.classList.toggle('talking', speaking);
+  const cap = document.getElementById('narrCap');
+  if (text != null) cap.textContent = '🗣️ ' + text;
+  cap.classList.toggle('on', speaking && voiceOn);
+}
 function sentences(t) { return (t.match(/[^.!?]+[.!?]*["”]?\s*/g) || [t]).map(x => x.trim()).filter(Boolean); }
+const wait = ms => new Promise(r => setTimeout(r, ms));
 function ttsOne(text, tok) {
   return new Promise(res => {
     if (!('speechSynthesis' in window) || tok !== narrTok) return res();
     const u = new SpeechSynthesisUtterance(text); u.lang = 'hu-HU'; if (huVoice) u.voice = huVoice; u.rate = 0.95;
-    let done = false; const fin = () => { if (!done) { done = true; res(); } };
-    u.onend = fin; u.onerror = fin;
-    setTimeout(fin, 1500 + text.length * 140);   // ha a böngésző nem jelez vissza, akkor se akadjon el
+    let done = false, started = false; const fin = () => { if (!done) { done = true; res(); } };
+    u.onstart = () => { started = true; ttsOk = true; }; u.onend = fin; u.onerror = fin;
+    setTimeout(() => { if (!started && !done) { ttsOk = ttsOk || false; } }, 3000);
+    setTimeout(fin, 1500 + text.length * 110);   // ha a böngésző nem jelez vissza, akkor se akadjon el
+    if (speechSynthesis.paused) speechSynthesis.resume();
     speechSynthesis.speak(u);
   });
 }
 function clipOne(id, tok) {
   return new Promise(res => {
-    if (!id || missingClip.has(id) || tok !== narrTok) return res(false);
-    const a = new Audio('hang/' + id + '.mp3'); audioEl = a;
-    let done = false; const fin = ok => { if (!done) { done = true; res(ok); } };
-    a.onended = () => fin(true); a.onerror = () => { missingClip.add(id); fin(false); };
-    a.play().catch(() => fin(false));
+    if (!id || !clipSet.has(id) || tok !== narrTok) return res(false);
+    let done = false; const fin = ok => { if (!done) { done = true; player.onended = player.onerror = null; res(ok); } };
+    player.onended = () => fin(true); player.onerror = () => fin(false);
+    player.muted = false; player.src = 'hang/' + id + '.mp3';
+    player.play().catch(() => fin(false));
   });
 }
 async function playNarr(n) {
   stopNarr(); curNarr = n; if (!voiceOn || !n) return;
-  const tok = narrTok; speaking = true; narrUi();
-  keepIv = setInterval(() => { try { if (speechSynthesis.speaking) { speechSynthesis.pause(); speechSynthesis.resume(); } } catch (e) {} }, 9000);   // Chrome: 15 mp után elhallgatna
+  const tok = narrTok; speaking = true;
+  await wait(250);   // Androidon a leállítás után azonnal indított felolvasás elveszhet
   for (const part of (n.parts && n.parts.length ? n.parts : [{ text: n.text }])) {
     if (tok !== narrTok) return;
+    narrUi(part.text);
     if (await clipOne(part.id, tok)) continue;
-    for (const s of sentences(part.text)) { if (tok !== narrTok) return; await ttsOne(s, tok); }
+    for (const s of sentences(part.text)) { if (tok !== narrTok) return; narrUi(s); await ttsOne(s, tok); }
   }
-  if (tok === narrTok) { speaking = false; clearInterval(keepIv); narrUi(); }
+  if (tok === narrTok) { speaking = false; narrUi(); }
 }
+
+// ---------- teljes képernyő ----------
+const fsEl = document.documentElement;
+const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement) || matchMedia('(display-mode: fullscreen)').matches;
+function goFull() { try { const f = fsEl.requestFullscreen || fsEl.webkitRequestFullscreen; if (f && !isFull()) { const p = f.call(fsEl); if (p && p.catch) p.catch(() => {}); } } catch (e) {} }
+function fullBtn() { const b = document.getElementById('btnFull'); b.style.display = isFull() || !(fsEl.requestFullscreen || fsEl.webkitRequestFullscreen) ? 'none' : ''; }
+document.getElementById('btnFull').onclick = goFull;
+document.addEventListener('fullscreenchange', fullBtn); document.addEventListener('webkitfullscreenchange', fullBtn);
+let autoFull = false;   // az első érintésre magától is teljes képernyőre vált
+document.addEventListener('pointerdown', () => { if (!autoFull) { autoFull = true; goFull(); } }, { capture: true });
+fullBtn();
 
 // ---------- megjelenítés ----------
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -140,7 +169,10 @@ const pname = id => { const p = P(id); return p ? `<span class="chip tchip" styl
 const av = (p, cls = '') => `<span class="avatar ${cls}" style="--c:${C[p.color].hex};background:${C[p.color].hex}40">${C[p.color].icon}</span>`;
 const WALL = ['—', '🪵', '🧱'];
 const TIER = KoronaEngine.TIER_NAMES;
+function siegeStage() { const t = (Date.now() - (gm.G.phaseStart || Date.now())) / 1000 * speedNow(); return t < 4 ? 0 : t < 10 ? 1 : t < 16 ? 2 : 3; }
+let lastSiegeSt = -1;
 function renderTimer() {
+  if (gm.G.phase === 'siege') { const st = siegeStage(); if (st !== lastSiegeSt) { lastSiegeSt = st; render(); } } else lastSiegeSt = -1;
   const d = gm.G.deadline, ring = document.getElementById('ring'), arc = document.getElementById('ringArc'), txt = document.getElementById('ringTxt');
   if (gm.G.phase === 'treasury') { const t = gm.R.tr; const s = Math.max(0, (t.nextTickAt - Date.now()) / 1000); ring.style.visibility = ''; txt.textContent = s.toFixed(1); arc.style.strokeDashoffset = 226.2 * (1 - s / (4 / speedNow())); ring.className = 'ring'; return; }
   if (!d) { ring.style.visibility = 'hidden'; return; }
@@ -204,8 +236,8 @@ function render() {
     case 'tax': h = `<div class="emoji">👑</div><h1>Királyi adó</h1><h2>Cél: <span class="gold">${v.tax.target} arany</span> (fejenként ${v.tax.perCap})</h2>
       <p>✅ Ha összegyűlik: mindenki kap egy ingyen katonát.<br>❌ Ha nem: a király mindenkitől ${v.tax.fine} aranyig kiegészíti a befizetést.</p>`; break;
     case 'tax_result': h = `<div class="emoji pop">${v.tax.success ? '✅' : '❌'}</div><h1>${v.tax.success ? 'Az adó összegyűlt!' : 'Az adó elbukott!'}</h1><div class="big-num" style="font-size:90px">${v.tax.sum} / ${v.tax.target}</div><p>${v.tax.success ? 'Mindenki kap egy ingyen katonát.' : 'A király behajtja a hiányt.'}</p>`; break;
-    case 'tips': h = `<div class="emoji">🔮</div><h1>Tippeljetek!</h1>${v.tipQs.map((q, i) => `<h2>${i + 1}. ${esc(q)}</h2>`).join('')}<p>Helyes tipp: +25 arany és +5 pont.</p>`; break;
-    case 'tips_result': h = `<h1>🔮 A tippek eredménye</h1>${tipBox(v)}`; break;
+    case 'tips': h = `<div class="emoji">🎯</div><h1>Tippeljetek!</h1>${v.tipQs.map((q, i) => `<h2>${i + 1}. ${esc(q)}</h2>`).join('')}<p>Helyes tipp: +25 arany és +5 pont.</p>`; break;
+    case 'tips_result': h = `<h1>🎯 A tippek eredménye</h1>${tipBox(v)}`; break;
     case 'treasury': case 'treasury_result': {
       const t = v.treasury;
       h = `<h1>💰 Királyi kincstár</h1><div class="pot">${t.pot} G</div>
@@ -218,7 +250,15 @@ ${v.phase === 'treasury_result' ? tipBox(v) : ''}`; break; }
     case 'council': h = `<div class="emoji">🕯️</div><h1>Az Árnyéktanács döntött</h1>${v.effects.length ? v.effects.map((e, i) => `<div class="card gold fadein" style="animation-delay:${i * .8}s;max-width:1000px;width:100%;text-align:left"><h2>${esc(e.name)}</h2><p style="font-size:24px">${esc(e.say)}</p></div>`).join('') : '<p>Ebben a körben senki nem fogadta el az ajánlatát.</p>'}
       <p class="muted" style="font-size:20px">Hogy ki fogadta el? Az titok marad…</p>`; break;
     case 'planning': h = `<div class="emoji">🛡️</div><h1>Haditervezés</h1><p>Vásárlás, a négy oldal védelme${G.round >= 2 ? ', titkos támadás' : ''}.${G.round >= 2 ? '<br>Köthettek szövetséget — a király nem vállal garanciát!' : ''}</p>${v.mods.strike ? '<h2>⚒️ Kovácssztrájk: +20 G katonánként</h2>' : ''}${v.mods.halfWalls ? '<h2>🧱 Féláras falak</h2>' : ''}`; break;
-    case 'siege': h = `<div class="emoji" style="font-size:160px">⚔️</div><h1>Ostrom!</h1><p>Mindenki a saját telefonján nézze, mi történik a váránál!</p>`; break;
+    case 'siege': {   // ugyanabban az ütemben, mint a telefonok: felsorakozás, nyílzápor, közelharc, eredmény
+      const st = siegeStage(), k = Math.max(0, st - 1);
+      const lbl = ['🎺 Felsorakoznak a seregek…', '🏹 Nyílzápor!', '⚔️ Közelharc!', '📜 Az ostrom eredménye'][st];
+      h = `<h1 class="siegeh">${lbl}</h1><div class="stages tstages">${['Felsorakozás', 'Nyílzápor', 'Közelharc', 'Eredmény'].map((x, i) => `<span class="${i === st ? 'on' : i < st ? 'past' : ''}">${x}</span>`).join('')}</div>
+        <div class="siegegrid">${(v.siegeAll || []).map(c => { const a = st === 0 ? c.atk[0] : c.atk[k], d = st === 0 ? c.def[0] : c.def[k];
+          return `<div class="scard ${st === 3 ? (c.held ? 'held' : 'fell shake') : ''}">${pname(c.id)}
+            <div class="castle"><span class="cb">${st === 3 && !c.held ? '🔥' : '🏰'}</span>${st === 1 ? '<span class="volley"><i>➶</i><i>➶</i><i>➶</i><i>➶</i><i>➶</i></span>' : ''}${st === 2 ? '<span class="clash">⚔️</span>' : ''}</div>
+            <div class="sline"><span>🗡️ támadó <b>${a}</b></span><span>🛡️ védő <b>${d}</b></span>${c.walls ? `<span>🧱 ${c.walls}</span>` : ''}</div>
+            ${st === 3 ? (c.held ? `<div class="sres good pop">🏰 Kitartott! +10 ⭐</div>` : `<div class="sres bad pop">💥 ${c.breached} betört · −${c.hpLost} ❤️${c.lootLost ? ` · −${c.lootLost} G` : ''}</div>`) : ''}</div>`; }).join('')}</div>`; break; }
     case 'results': {
       const cls = l => /tört be|rabolt|vittek el/.test(l) ? 'bad' : /megvédte|teljesített/.test(l) ? 'good' : 'info';
       h = `<h1 class="res">📜 ${G.round === 5 ? 'A ráadáskör' : 'A ' + G.round + '. kör'} eredménye</h1><ul class="ann ${v.ann.length > 5 ? 'many' : ''}">${v.ann.map((l, i) => `<li class="${cls(l)}" style="animation-delay:${i * 1.2}s">${esc(l)}</li>`).join('')}</ul>`; break; }
