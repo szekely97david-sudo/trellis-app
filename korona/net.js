@@ -23,6 +23,8 @@
     onAction(cb) { this.handlers.act = d => cb(d.token, d.action); }
     publish(pub, privByToken) { this.ch.postMessage({ kind: 'state', pub, priv: privByToken }); }
     saveGame() {} loadGame() { return Promise.resolve(null); } clearGame() {}
+    publishLive(str) { this.ch.postMessage({ kind: 'live', s: str }); }
+    onLive(cb) { this.handlers.live = d => { try { cb(JSON.parse(d.s)); } catch (e) {} }; }
     // telefon oldal
     send(token, action) { this.ch.postMessage({ kind: 'act', token, action }); }
     onState(token, cb) { this.handlers.state = d => cb(d.pub, d.priv[token] || null); }
@@ -108,9 +110,14 @@
       for (const t in priv) { const s = JSON.stringify(priv[t]); if (this.lastPriv[t] !== s) { this.lastPriv[t] = s; up['priv/' + t] = s; } }
       this.ref.update(up).catch(e => console.warn('publish', e));
     }
+    // párbaj közben a gyors állás külön, kicsi ágon megy (live), nem a teljes pub-bal; ha a szabály még nem engedi, csendben marad a pub.duelLive
+    publishLive(str) {
+      if (this.liveBad) return;
+      this.later(() => this.ref.child('live').set(str).catch(e => { this.liveBad = true; console.warn('live: a database.rules.json-ba kell a live ág', e); }));
+    }
     saveGame(str) { this.later(() => this.ref.child('save').set(str).catch(e => console.warn('save', e))); }
     loadGame() { return this._ready.then(() => this.ref.child('save').get()).then(s => s.val()); }
-    clearGame() { return this._ready.then(() => this.ref.update({ save: null, pub: null, priv: null, acts: null })); }
+    clearGame() { return this._ready.then(() => this.ref.update({ save: null, pub: null, priv: null, acts: null, live: null })); }
 
     // ---------- telefon ----------
     send(_token, action) {
@@ -125,6 +132,10 @@
       });
     }
   }
+
+  FirebaseNet.prototype.onLive = function (cb) {
+    this.later(() => this.ref.child('live').on('value', s => { const v = s.val(); if (!v) return; try { cb(JSON.parse(v)); } catch (e) {} }));
+  };
 
   function makeToken() { return Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''); }
   function getToken(room) {

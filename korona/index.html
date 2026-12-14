@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b1020"><title>A Korona Ára</title><link rel="stylesheet" href="style.css"></head>
+<meta name="theme-color" content="#0b1020"><title>A Korona Ára</title><link rel="stylesheet" href="style.css?v=20261214f"></head>
 <body>
 <div class="topbar" id="top" style="display:none"></div>
 <div class="phone" id="app"><h2 class="center" style="margin-top:40vh">Kapcsolódás…</h2></div>
 <div class="actionbar" id="bar" style="display:none"><div class="in" id="barin"></div></div>
-<script src="engine.js"></script><script src="help.js"></script><script src="game.js"></script><script src="firebase-config.js"></script><script src="net.js"></script><script src="minigames.js"></script><script src="ostrom.js"></script><script src="parbaj.js"></script>
+<script src="engine.js?v=20261214f"></script><script src="help.js?v=20261214f"></script><script src="game.js?v=20261214f"></script><script src="firebase-config.js?v=20261214f"></script><script src="net.js?v=20261214f"></script><script src="minigames.js?v=20261214f"></script><script src="ostrom.js?v=20261214f"></script><script src="parbaj.js?v=20261214f"></script>
 <script>
 'use strict';
 const qs = new URLSearchParams(location.search);
@@ -31,6 +31,9 @@ net.onState(token, (p, v) => {
   if (p && v && p.ph && v.ph && p.ph !== v.ph) return;
   pub = p; priv = v; offset = net.clockOffset(p); render();
 });
+// párbaj: a gyors, kicsi állás külön ágon jön (20×/mp), nem rajzolja újra az egész oldalt
+let liveDuel = null;
+if (net.onLive) net.onLive(v => { liveDuel = v; });
 send({ type: 'hello' });
 const helloIv = setInterval(() => { if (!pub) send({ type: 'hello' }); else clearInterval(helloIv); }, 1500);
 setInterval(() => { if (priv) send({ type: 'ping' }); }, 5000);
@@ -91,10 +94,10 @@ function render() {
 // ---------- szabályok: bármikor megnézhető a telefonon ----------
 function wallExamplesStatic() {
   const E = KoronaEngine, def = { a: 1, s: 1 }, ai = { a: 2, s: 1 };
-  const row = (w, lbl) => { const br = E.fightSide(def, E.CONFIG.wallBlock[w], ai, []).breachers;
+  const row = (w, lbl) => { const br = E.fightSide(def, w, ai, []).breachers;
     return `<div class="exrow"><span class="exw">${lbl}</span><span class="exr ${br ? 'red' : 'green'}">${br ? `💥 ${br} betör` : '🏰 senki nem tör be'}</span></div>`; };
   return `<div class="examples"><p class="small" style="margin:0 0 6px"><b>Példa:</b> 2 🏹 ellenséges íjász + 1 🛡️ ellenséges kardos támad egy oldalt, ahol 1 🏹 íjászod és 1 🛡️ kardosod áll.
-    Minden ellenséges íjász 1 nyilat lő. A fal ebből felfog: 🪵 1-et, 🧱 3-at.</p>${row(0, '— nincs fal')}${row(1, '🪵 fakerítés')}${row(2, '🧱 kőfal')}</div>`;
+    Minden ellenséges íjász 1 nyilat lő. A fal ebből elnyel: 🪵 minden 3.-at, 🧱 minden 2.-at.</p>${row(0, '— nincs fal')}${row(1, '🪵 fakerítés')}${row(2, '🧱 kőfal')}</div>`;
 }
 function showRules() {
   let o = $('#rules'); if (o) { o.remove(); return; }
@@ -261,7 +264,7 @@ function renderDuel(app) {
     if (dz?.raf) cancelAnimationFrame(dz.raf);
     if (pi < 0) { app.innerHTML = '<div class="card center"><h2>Most nem játszol párbajt</h2></div>'; dz = null; return; }
     const side = d.pairs[pi].indexOf(priv.you.id), o = d.pairs[pi][1 - side];
-    dz = { key, pi, side, o, sent: 0, downAt: 0, upAt: 0, hold: false, snap: null, prev: null };
+    dz = { key, pi, side, o, sent: 0, downAt: 0, upAt: 0, hold: false, snap: null, prev: null, vis: {} };
     const PADTXT = { foci: 'FUSS!<small>tartsd nyomva</small>', hoki: 'FORDÍTS!<small>nyomj egyet</small>', kupa: 'FLIPPER!<small>tartsd nyomva</small>', golf: 'ÜTÉS<small>nyomd · tartsd · engedd el</small>' };
     app.innerHTML = `<div class="duelpad"><div class="dfield" id="dfield"><div class="dhud"><span style="color:${C[priv.you.color].hex}">TE</span><b id="dsc">0 : 0</b><span id="dtime" class="dtime"></span><span style="color:${oppHex(o)}">${esc(oppName(o))}</span></div>
       <canvas id="dcv" class="pcv"></canvas><p class="center dhint" id="dhint">${d.icon} ${esc(d.name)} · ${esc((KoronaHelp.PHASE['duel_' + d.game] || {}).tip || '')}</p></div>
@@ -275,6 +278,8 @@ function renderDuel(app) {
     const loop = () => {
       dz.raf = requestAnimationFrame(loop);
       const cv = $('#dcv'); if (!cv) return;
+      const lv = liveDuel && liveDuel.k === dz.key.slice(0, dz.key.lastIndexOf('|')) ? liveDuel.s?.[dz.pi] : null;
+      if (lv && (!dz.snap || lv.t > dz.snap.t)) { dz.prev = dz.snap; dz.snap = lv; duelScore(); }
       const [W, H] = KoronaParbaj.SIZE[d.game], fe = $('#dfield'), land = innerWidth > innerHeight;
       const top = $('#top')?.offsetHeight || 0, padH = land ? 0 : ($('#pad')?.offsetHeight || 110);
       const maxW = fe.clientWidth, maxH = innerHeight - top - padH - (land ? 50 : 76);
@@ -282,15 +287,19 @@ function renderDuel(app) {
       if (cv.width !== cw || cv.height !== chh) { cv.width = cw; cv.height = chh; cv.style.width = cw + 'px'; cv.style.height = chh + 'px'; }
       const sn = dz.snap; const pending = sn ? Math.max(0, dz.sent - (sn.pc?.[dz.side] || 0)) : 0;
       KoronaParbaj.draw(cv, d.game, sn, { now: now(), me: dz.side, seed: d.seed + pi * 7919, names: d.pairs[pi].map(id => id === priv.you.id ? 'TE' : oppName(id)),
-        hex: d.pairs[pi].map(id => id === priv.you.id ? C[priv.you.color].hex : oppHex(id)), prev: dz.prev, pending, hold: dz.hold, downAt: dz.downAt, upAt: dz.upAt });
+        hex: d.pairs[pi].map(id => id === priv.you.id ? C[priv.you.color].hex : oppHex(id)), vis: dz.vis, pending, hold: dz.hold, downAt: dz.downAt, upAt: dz.upAt });
       const tl = $('#dtime'); if (tl && sn) { const left = Math.max(0, Math.ceil((sn.end - Math.max(now(), sn.st)) / 1000)); tl.textContent = sn.done ? '' : '⏱ ' + left; }
     };
     loop();
   }
-  if (live && live.t !== dz.snap?.t) { dz.prev = dz.snap; dz.snap = live; }
+  if (live && (!dz.snap || live.t > dz.snap.t)) { dz.prev = dz.snap; dz.snap = live; }
+  duelScore();
+}
+function duelScore() {
+  if (!dz || !$('#dsc')) return;
   const sc = dz.snap?.sc || [0, 0], me = Math.min(sc[dz.side], 5), op = Math.min(sc[1 - dz.side], 5);
   $('#dsc').textContent = me + ' : ' + op;
-  if (dz.snap?.done) $('#dhint').innerHTML = `<b class="gold">${me > op ? '🏆 Megnyerted!' : me < op ? 'Most az ellenfeled nyert.' : 'Döntetlen!'}</b> Várjuk a többi párt…`;
+  if (dz.snap?.done && !dz.doneShown) dz.doneShown = true, $('#dhint').innerHTML = `<b class="gold">${me > op ? '🏆 Megnyerted!' : me < op ? 'Most az ellenfeled nyert.' : 'Döntetlen!'}</b> Várjuk a többi párt…`;
 }
 function duelResultView() {
   const d = pub.duel, me = d.prize?.[priv.you.id], o = duelOpp();
@@ -316,8 +325,8 @@ function pubSpeed() { return pub.speed || 1; }
 let planTab = 1;
 function initDraft() {
   const y = priv.you, saved = priv.plan; planTab = 1;
-  if (saved) { draft = JSON.parse(JSON.stringify(saved)); draft.atk ||= { target: null, side: 0, a: 0, s: 0 }; draft.free ||= { a: 0, s: priv.freeUnits }; return; }
-  draft = { buy: { a: 0, s: 0 }, free: { a: 0, s: priv.freeUnits || 0 }, walls: y.walls.slice(), def: [0, 1, 2, 3].map(() => ({ a: 0, s: 0 })), atk: { target: null, side: 0, a: 0, s: 0 }, reserveSide: 0 };
+  if (saved) { draft = JSON.parse(JSON.stringify(saved)); draft.atk ||= { target: null, side: 0, a: 0, s: 0 }; draft.sup ||= { target: null, side: 0, a: 0, s: 0 }; draft.free ||= { a: 0, s: priv.freeUnits }; return; }
+  draft = { buy: { a: 0, s: 0 }, free: { a: 0, s: priv.freeUnits || 0 }, walls: y.walls.slice(), def: [0, 1, 2, 3].map(() => ({ a: 0, s: 0 })), atk: { target: null, side: 0, a: 0, s: 0 }, sup: { target: null, side: 0, a: 0, s: 0 }, reserveSide: 0 };
 }
 function dCost() {
   const pr = priv.prices, y = priv.you;
@@ -328,7 +337,7 @@ function dCost() {
 function pool() {
   const y = priv.you;
   const ta = y.a + draft.buy.a + draft.free.a, ts = y.s + draft.buy.s + draft.free.s;
-  return { a: ta - draft.def.reduce((x, d) => x + d.a, 0) - draft.atk.a, s: ts - draft.def.reduce((x, d) => x + d.s, 0) - draft.atk.s, ta, ts };
+  return { a: ta - draft.def.reduce((x, d) => x + d.a, 0) - draft.atk.a - draft.sup.a, s: ts - draft.def.reduce((x, d) => x + d.s, 0) - draft.atk.s - draft.sup.s, ta, ts };
 }
 function changed() { renderPlanning($('#app')); clearTimeout(sendT); sendT = setTimeout(() => send({ type: 'plan', plan: draft }), 250); }
 const TN = { a: 'íjász', s: 'kardos' };
@@ -339,16 +348,23 @@ const PL = {
       draft.buy[t]++; toast(`+1 ${TN[t]} a barakkba`); }
     else { if (draft.buy[t] <= 0) return; draft.buy[t]--;
       // ha már nincs belőle a barakkban, egy kihelyezettet veszünk vissza
-      if (pool()[t] < 0) { const i = [0, 1, 2, 3].sort((x, y) => draft.def[y][t] - draft.def[x][t])[0]; if (draft.def[i][t] > 0) draft.def[i][t]--; else draft.atk[t] = Math.max(0, draft.atk[t] - 1); } }
+      if (pool()[t] < 0) { const i = [0, 1, 2, 3].sort((x, y) => draft.def[y][t] - draft.def[x][t])[0]; if (draft.def[i][t] > 0) draft.def[i][t]--; else if (draft.atk[t] > 0) draft.atk[t]--; else draft.sup[t] = Math.max(0, draft.sup[t] - 1); } }
     changed(); },
   free(t) { const o = t === 'a' ? 's' : 'a'; if (draft.free[t]) return; const n = priv.freeUnits; draft.free = { [t]: n, [o]: 0 };
-    for (let k = 0; k < n && pool()[o] < 0; k++) { const i = [0, 1, 2, 3].find(j => draft.def[j][o] > 0); if (i != null) draft.def[i][o]--; else if (draft.atk[o] > 0) draft.atk[o]--; }
+    for (let k = 0; k < n && pool()[o] < 0; k++) { const i = [0, 1, 2, 3].find(j => draft.def[j][o] > 0); if (i != null) draft.def[i][o]--; else if (draft.atk[o] > 0) draft.atk[o]--; else if (draft.sup[o] > 0) draft.sup[o]--; }
     changed(); },
   wall(i, to) { const old = draft.walls[i]; draft.walls[i] = to; if (priv.you.gold - dCost() < 0) { draft.walls[i] = old; toast('Nincs elég aranyad'); } changed(); },
   side(i, t, d) { const pl = pool(); if (d > 0 && pl[t] <= 0) return toast(`Nincs ${TN[t]} a barakkban`); if (d < 0 && draft.def[i][t] <= 0) return; draft.def[i][t] += d; changed(); },
   even() { const pl = pool(); for (let k = 0; k < pl.a; k++) draft.def[k % 4].a++; for (let k = 0; k < pl.s; k++) draft.def[(k + 2) % 4].s++; toast('A barakk kiürült: mindenki a falon'); changed(); },
   clear() { draft.def = [0, 1, 2, 3].map(() => ({ a: 0, s: 0 })); toast('Mindenki vissza a barakkba'); changed(); },
-  target(id) { if (draft.atk.target === id) { PL.untarget(); return; } draft.atk.target = id; changed(); },
+  target(id) { if (draft.atk.target === id) { PL.untarget(); return; } if (draft.sup.target === id) PL.unsup(); draft.atk.target = id; changed(); },
+  starget(id) { if (draft.sup.target === id) { PL.unsup(); return; } if (draft.atk.target === id) return toast('Akit támadsz, azt nem támogathatod'); draft.sup.target = id; changed(); },
+  unsup() { const n = draft.sup.a + draft.sup.s; draft.sup = { target: null, side: draft.sup.side, a: 0, s: 0 }; if (n) toast('A támogatók visszamentek a barakkba'); changed(); },
+  sside(i) { draft.sup.side = i; changed(); },
+  sup(t, d) { if (!draft.sup.target) return;
+    if (d > 0) { if (draft.sup.a + draft.sup.s >= priv.maxSend) return toast(`Legfeljebb ${priv.maxSend} katonát küldhetsz`);
+      if (pool()[t] <= 0) return toast(`Nincs ${TN[t]} a barakkban`); draft.sup[t]++; }
+    else { if (draft.sup[t] <= 0) return; draft.sup[t]--; } changed(); },
   untarget() { const n = draft.atk.a + draft.atk.s; draft.atk = { target: null, side: draft.atk.side, a: 0, s: 0 }; if (n) toast('A katonák visszamentek a barakkba'); changed(); },
   aside(i) { draft.atk.side = i; changed(); },
   atk(t, d) { if (!draft.atk.target) return;
@@ -365,15 +381,27 @@ function barracksCard() {
   const empty = pl.a + pl.s === 0;
   return `<div class="barracks ${empty ? 'empty' : ''}"><div class="bh">🏕️ Barakk <span class="muted small">(még sehová nem tetted)</span></div>
     <div class="bnums"><span>🏹 <b>${pl.a}</b> íjász</span><span>🛡️ <b>${pl.s}</b> kardos</span></div>
-    <div class="bsum small">Összes katonád: 🏹 ${pl.ta} · 🛡️ ${pl.ts} &nbsp;|&nbsp; a falon: ${onWall('a') + onWall('s')} &nbsp;|&nbsp; támadásra: ${draft.atk.a + draft.atk.s}</div>
+    <div class="bsum small">Összes katonád: 🏹 ${pl.ta} · 🛡️ ${pl.ts} &nbsp;|&nbsp; a falon: ${onWall('a') + onWall('s')} &nbsp;|&nbsp; támadásra: ${draft.atk.a + draft.atk.s}${draft.sup.a + draft.sup.s ? ` &nbsp;|&nbsp; támogatásra: ${draft.sup.a + draft.sup.s}` : ''}</div>
     ${empty ? '' : '<div class="bwarn small">Ami a barakkban marad, azt a végén a játék egyenletesen kiteszi a falra.</div>'}</div>`;
+}
+// támogatás: katonák egy másik játékos várának egy oldalára. A támogatók az emberi támadókra lőnek és velük harcolnak először,
+// és utolsóként esnek el. Minden legyőzött emberi támadó +5 ⭐ a küldőnek; aki támogatót öl, +1 ⭐-ot kap.
+function supportCard(pl) {
+  const t = draft.sup.target ? P(draft.sup.target) : null, n = draft.sup.a + draft.sup.s;
+  return `<div class="card"><h3 style="margin-top:0">🤝 Támogatás</h3><p class="small" style="margin-top:0">Küldj védőket egy másik várba (legfeljebb ${priv.maxSend}, <b>a barakkból</b>). Ha ott legyőznek egy <b>játékos</b> katonáját: <b class="gold">+5 ⭐</b> neked. Gépi támadóért nem jár pont. A támogatók esnek el utoljára.</p>
+    <div class="grid2">${others().filter(p => p.id !== draft.atk.target).map(p => `<button class="target ${draft.sup.target === p.id ? 'sel' : ''}" onclick="PL.starget('${p.id}')"><span class="tn">${C[p.color].icon} ${esc(p.name)}</span><span class="small">❤️${p.hp} · 💰${p.gold ?? '?'} · ⭐${p.vp}</span></button>`).join('')}</div>
+    ${t ? `<h3 style="margin-top:14px">Melyik oldalra mennek ${esc(t.name)} várában?</h3>
+      <div class="compass">${['cn', 'ce', 'cs', 'cw'].map((c, i) => `<button class="${c} ${draft.sup.side === i ? 'sel' : ''}" onclick="PL.sside(${i})">${SIDES[i]}<br>${WALLI[t.walls[i]]}</button>`).join('')}<div class="cx">🏰</div></div>
+      <div class="row" style="justify-content:center;gap:20px;flex-wrap:wrap">${ctr('🏹', draft.sup.a, `PL.sup('a',-1)`, `PL.sup('a',1)`, draft.sup.a > 0, n < priv.maxSend && pl.a > 0)}${ctr('🛡️', draft.sup.s, `PL.sup('s',-1)`, `PL.sup('s',1)`, draft.sup.s > 0, n < priv.maxSend && pl.s > 0)}</div>
+      <p class="center"><b>Támogatásra küldve: ${n} / ${priv.maxSend}</b></p>
+      <button class="ghost" style="width:100%" onclick="PL.unsup()">✖ Mégsem támogatok</button>` : ''}</div>`;
 }
 function renderPlanning(app) {
   topbar();
   const y = priv.you, pr = priv.prices, pl = pool(), left = y.gold - dCost();
   const canBuy = price => left >= price && !(priv.embargo && draft.buy.a + draft.buy.s >= 3);
   const me = P(y.id);
-  const tabs = [[1, '🛒 1. Vásárlás'], [2, '🏰 2. Vár és fal'], ...(priv.pvp ? [[3, '⚔️ 3. Támadás']] : [])];
+  const tabs = [[1, '🛒 1. Vásárlás'], [2, '🏰 2. Vár és fal'], ...(priv.pvp ? [[3, '⚔️ 3. Támadás · 🤝 támogatás']] : [])];
   let body = '';
   if (planTab === 1) {
     body = `<p class="small" style="margin:4px 2px 10px">A megvett katona <b>a barakkba</b> kerül. Onnan teszed fel a falra (2.)${priv.pvp ? ', vagy küldöd támadni (3.)' : ''}.</p>
@@ -404,17 +432,17 @@ function renderPlanning(app) {
     ${wallHelp()}
     ${priv.pvp ? '<button class="big primary" style="width:100%;margin-top:14px" onclick="PL.tab(3)">Tovább: 3. Támadás ▶</button>' : ''}`;
   } else {
-    if (priv.gates) body = '<div class="card">🚪 <b>Zárt kapuk:</b> ebben a körben nem támadhatsz.</div>';
+    if (priv.gates) body = '<div class="card">🚪 <b>Zárt kapuk:</b> ebben a körben nem küldhetsz ki katonát (se támadni, se támogatni).</div>';
     else {
       const t = draft.atk.target ? P(draft.atk.target) : null;
       body = `<div class="card"><p class="small" style="margin-top:0">Válassz célpontot (legfeljebb ${priv.maxSend} katona, <b>a barakkból</b>). Ha nem választasz, nem támadsz.</p>
         <div class="grid2">${others().map(p => `<button class="target ${draft.atk.target === p.id ? 'sel' : ''}" onclick="PL.target('${p.id}')"><span class="tn">${C[p.color].icon} ${esc(p.name)}</span>
-          <span class="small">❤️${p.hp} · ⚔️${p.army}</span><span class="small muted" style="white-space:nowrap">${p.walls.map((w, i) => `<span style="white-space:nowrap">${SHORT[i]}${WALLI[w]}</span>`).join(' ')}</span></button>`).join('')}</div>
+          <span class="small">❤️${p.hp} · 💰${p.gold ?? '?'} · ⭐${p.vp}</span><span class="small muted" style="white-space:nowrap">${p.walls.map((w, i) => `<span style="white-space:nowrap">${SHORT[i]}${WALLI[w]}</span>`).join(' ')}</span></button>`).join('')}</div>
         ${t ? `<h3 style="margin-top:14px">Melyik oldalról támadod ${esc(t.name)} várát?</h3>
           <div class="compass">${['cn', 'ce', 'cs', 'cw'].map((c, i) => `<button class="${c} ${draft.atk.side === i ? 'sel' : ''}" onclick="PL.aside(${i})">${SIDES[i]}<br>${WALLI[t.walls[i]]}</button>`).join('')}<div class="cx">🏰</div></div>
           <div class="row" style="justify-content:center;gap:20px;flex-wrap:wrap">${ctr('🏹', draft.atk.a, `PL.atk('a',-1)`, `PL.atk('a',1)`, draft.atk.a > 0, draft.atk.a + draft.atk.s < priv.maxSend && pl.a > 0)}${ctr('🛡️', draft.atk.s, `PL.atk('s',-1)`, `PL.atk('s',1)`, draft.atk.s > 0, draft.atk.a + draft.atk.s < priv.maxSend && pl.s > 0)}</div>
           <p class="center"><b>Támadásra küldve: ${draft.atk.a + draft.atk.s} / ${priv.maxSend}</b></p>
-          <button class="ghost" style="width:100%" onclick="PL.untarget()">✖ Mégsem támadok</button>` : ''}</div>`;
+          <button class="ghost" style="width:100%" onclick="PL.untarget()">✖ Mégsem támadok</button>` : ''}</div>${supportCard(pl)}`;
     }
   }
   app.innerHTML = `${me?.ready ? todo('🛡️', 'Kész vagy. Amíg a játékvezető tovább nem lép, még módosíthatsz (utána újra Kész kell).', true) : ''}
@@ -428,7 +456,7 @@ function renderPlanning(app) {
 // ---------- a fal: mit jelent, hogy „1 nyilat fog fel”? (valódi számolás a motorral) ----------
 function wallExamples() {
   const E = KoronaEngine, def = { a: 1, s: 1 }, ai = { a: 2, s: 1 };
-  const row = (w, lbl) => { const f = E.fightSide(def, E.CONFIG.wallBlock[w], ai, []); const br = f.breachers;
+  const row = (w, lbl) => { const f = E.fightSide(def, w, ai, []); const br = f.breachers;
     return `<div class="exrow"><span class="exw">${lbl}</span><span class="exr ${br ? 'red' : 'green'}">${br ? `💥 ${br} betör` : '🏰 senki nem tör be'}</span></div>`; };
   return `<div class="examples"><p class="small" style="margin:0 0 6px"><b>Példa:</b> egy oldalt 2 🏹 ellenséges íjász és 1 🛡️ ellenséges kardos támad. Ott állsz 1 🏹 íjásszal és 1 🛡️ kardossal.</p>
     ${row(0, '— nincs fal')}${row(1, '🪵 fakerítés')}${row(2, '🧱 kőfal')}</div>`;
@@ -437,8 +465,8 @@ function wallHelp() {
   return `<div class="card wallhelp"><h3 style="margin-top:0">🧱 Mire jó a fal?</h3>
     <p class="small">Az ostrom elején az ellenség íjászai rálőnek a védőidre: <b>minden ellenséges íjász 1 nyilat lő</b>.
     A fal ezek közül néhányat <b>felfog</b>, azok nem találnak el senkit:</p>
-    <ul class="small"><li>🪵 <b>Fakerítés</b> (${priv.prices.fence} G): <b>1</b> nyilat fog fel. Ha 2 íjász lő rád, csak 1 nyíl talál.</li>
-    <li>🧱 <b>Kőfal</b> (${priv.prices.stone} G): <b>3</b> nyilat fog fel. Ha 2 íjász lő rád, egyik sem talál.</li></ul>
+    <ul class="small"><li>🪵 <b>Fakerítés</b> (${priv.prices.fence} G): <b>minden 3.</b> nyilat elnyeli. Ha 6 íjász lő rád, csak 4 nyíl talál.</li>
+    <li>🧱 <b>Kőfal</b> (${priv.prices.stone} G): <b>minden 2.</b> nyilat elnyeli. Ha 6 íjász lő rád, csak 3 nyíl talál.</li></ul>
     <p class="small">A fal a kardosokat nem állítja meg: ellenük védők kellenek. A fal megmarad a következő körökre is.</p>${wallExamples()}</div>`;
 }
 
@@ -498,6 +526,9 @@ function renderSiege(app, changed) {
     const ai = L.start.ai; if (ai.a + ai.s) parts.push(`🤖 gépi: ${ai.a ? ai.a + ' 🟡' : ''} ${ai.s ? ai.s + ' 🔷' : ''}`);
     U.owners.forEach(o => { const a = L.start.hum.filter(u => u.owner === o && u.type === 'a').length, s2 = L.start.hum.filter(u => u.owner === o && u.type === 's').length;
       parts.push(`<b style="color:${hexOf(o)}">${C[P(o)?.color ?? 0].icon} ${esc(P(o)?.name)} rád küldte:</b> ${a ? a + ' 🟡' : ''} ${s2 ? s2 + ' 🔷' : ''}`); });
+    const sups = L.start.sup || [], so = [...new Set(sups.map(u => u.owner))];
+    so.forEach(o => { const a = sups.filter(u => u.owner === o && u.type === 'a').length, s2 = sups.filter(u => u.owner === o && u.type === 's').length;
+      parts.push(`<b style="color:${hexOf(o)}">🤝 ${esc(P(o)?.name)} segít:</b> ${a ? a + ' 🟡' : ''} ${s2 ? s2 + ' 🔷' : ''}`); });
     const left = step >= 3 ? L.end.ai.a + L.end.ai.s + L.end.hum.length : null;
     return `<div class="sidewho ${U.owners.length ? 'pvp' : ''}"><b>${SIDES[i]}:</b> ${parts.length ? parts.join(' · ') : '<span class="muted">senki</span>'}${left != null && parts.length ? (left ? ` → <b class="red">${left} betört</b>` : ' → <b class="green">visszaverve</b>') : ''}</div>`;
   }).join('');
@@ -506,6 +537,7 @@ function renderSiege(app, changed) {
     <div class="stagebar pop">${STEPS[step]}</div><p class="center small" style="margin:0 0 4px">${STEP_TXT[step]}</p>
     ${KoronaOstrom.svg(S.sides, step, { hexOf, big: true })}
     <div class="legend"><span>🟡 íjász</span><span>🔷 páncélos kardos</span><span>⚪ karika: a te katonád</span><span>⚫ gépi</span><span>színes karika: játékos</span></div>
+    ${S.sup ? `<div class="card small">🤝 Támogatásod (${S.sup.a + S.sup.s}) ${pn(S.sup.target)} várában, ${SIDES[S.sup.side]} oldalon.${step >= 3 ? ` Legyőzött támadó: <b>${S.supKills || 0}</b>, hazajött: ${S.supBack || 0}, elesett: ${S.supLost || 0}.` : ''}</div>` : ''}
     ${step >= 3 ? `<div class="sumstrip ${S.breached ? 'red' : 'green'}">${S.breached ? `💥 ${S.breached} betört · −${S.hpLost ?? S.breached} ❤️` : '🏰 Kitartottál! +10 ⭐'}${S.lootLost ? ` · −${S.lootLost} G` : ''}</div>` : ''}
     <div class="card whobox">${who}</div>${myAtk}
     ${step >= 3 ? siegeSummary(S) : '<p class="center muted small">⏳ A játékvezető lépteti a következő lépésre.</p>'}`;
@@ -515,7 +547,9 @@ function siegeSummary(S) {
   return `<div class="card fadein"><h3>Összesítés</h3>
     <p style="font-size:20px">${S.breached ? `💔 ${S.breached} támadó tört be: <b class="red">−${S.hpLost ?? S.breached} várpont</b>${S.breached > (S.hpLost ?? S.breached) ? ' <span class="muted small">(egy ostrom legfeljebb 4-et visz el)</span>' : ''}` : '🏰 <b class="green">Nem tört be senki: +10 ⭐</b>'}${S.kills >= 5 ? ' · ⚔️ Vitéz védő: +5 ⭐' : ''}</p>
     ${S.lootLost ? `<p>💸 Elraboltak tőled <b class="red">${S.lootLost} G</b>-t${rob.length ? ': ' + rob.map(([id, k]) => `${pn(id)} (${k} katona)`).join(' ') : ''}.</p>` : ''}
-    ${S.atk ? `<p>⚔️ Támadásod ${pn(S.atk.target)} ellen: <b>${S.sentSurvivors}</b> katonád jutott be${S.lootGain ? `, zsákmány: <b class="gold">${S.lootGain} G</b>` : ''}; elesett ${S.sentLost}.${S.sentSurvivors ? ' +5 ⭐' : ''}</p>` : ''}
+    ${S.atk ? `<p>⚔️ Támadásod ${pn(S.atk.target)} ellen: <b>${S.sentSurvivors}</b> katonád jutott be${S.lootGain ? `, zsákmány: <b class="gold">${S.lootGain} G</b>` : ''}; elesett ${S.sentLost}.${S.sentSurvivors ? ` +${10 + 2 * S.sentSurvivors} ⭐ (és ${S.sentSurvivors} ⭐-ot elvettél tőle)` : ''}</p>` : ''}
+    ${S.sup ? `<p>🤝 Támogatásod ${pn(S.sup.target)} várában: ${S.supKills ? `<b>${S.supKills}</b> támadót győztek le, <b class="gold">+${5 * S.supKills} ⭐</b>` : 'nem győztek le játékost'}; hazajött ${S.supBack || 0}, elesett ${S.supLost || 0}.</p>` : ''}
+    ${S.supKilledN ? `<p>⚔️ A katonáid ${S.supKilledN} támogatót kaszaboltak le: <b class="gold">+${S.supKilledN} ⭐</b></p>` : ''}
     <p>🏦 Kamat a megmaradt pénzedre: <b class="gold">+${S.interest} G</b></p>${S.wallsDecayed ? '<p class="red">A várad elesett: minden fal egy szintet romlott.</p>' : ''}</div>`;
 }
 function resultsView() {
@@ -529,11 +563,11 @@ function robTableHtml() {
   const rows = (pub.robTable || []).filter(r => r.lost > 0);
   if (!pub.robTable) return '';
   return `<div class="card"><h3>💰 Ki rabolt kitől?</h3>${rows.length ? rows.map(r => `<div class="robrow"><div>${pn(r.id)} <span class="red">−${r.lost} G</span></div>
-    <div class="small">${r.by.map(b => `${pn(b.by)} vitt el <b class="gold">${b.gold} G</b>-t`).join('<br>')}${r.ai ? `${r.by.length ? '<br>' : ''}🤖 gépi rablók: <b>${r.ai} G</b>` : ''}</div></div>`).join('') : '<p>Ebben a körben senkit nem raboltak ki.</p>'}</div>`;
+    <div class="small">${r.by.map(b => `${pn(b.by)} vitt el <b class="gold">${b.gold} G</b>-t${b.vp ? ` és ${b.vp} ⭐-ot` : ''}`).join('<br>')}${r.ai ? `${r.by.length ? '<br>' : ''}🤖 gépi rablók: <b>${r.ai} G</b>` : ''}</div></div>`).join('') : '<p>Ebben a körben senkit nem raboltak ki.</p>'}</div>`;
 }
 function finalView() {
   const f = pub.final, mine = f.find(x => x.id === priv.you.id), pos = f.indexOf(mine) + 1;
-  return { html: `<div class="card center pop"><div style="font-size:70px">${pos === 1 ? '🏆' : pos <= 3 ? ['', '', '🥈', '🥉'][pos] : '👏'}</div><h1>${pos === 1 ? 'Győztél!' : pos + '. hely'}</h1><div class="big-num">${mine.vp} ⭐</div><p class="muted">ebből várpont ${mine.hpVp}, arany ${mine.goldVp}</p></div>
+  return { html: `<div class="card center pop"><div style="font-size:70px">${pos === 1 ? '🏆' : pos <= 3 ? ['', '', '🥈', '🥉'][pos] : '👏'}</div><h1>${pos === 1 ? 'Győztél!' : pos + '. hely'}</h1><div class="big-num">${mine.vp} ⭐</div><p class="muted">ebből várpont ${mine.hpVp}, arany ${mine.goldVp}, katonák ${mine.armyVp || 0}</p></div>
     <div class="card">${f.map((x, i) => `<div class="rankrow"><span class="pos">${i + 1}.</span><span class="grow">${pn(x.id)}</span><span class="v">${x.vp}</span></div>`).join('')}</div>
     <div class="card"><h3>🎖️ Különdíjak</h3>${pub.awards.map(a => `<p>${esc(a.label)}: <b>${a.who.map(esc).join(', ')}</b></p>`).join('')}</div>` };
 }

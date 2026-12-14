@@ -34,16 +34,16 @@
     { id: 'kapzsi', name: 'Kapzsi', text: 'Hozz ki a kincstárból legalább 180 G-t.', gold: 100, ev: 'treasury', check: c => c.tr && c.tr.gain >= 180 },
     { id: 'megfontolt', name: 'Megfontolt', text: 'Szerezz legalább 100 G-t a kincstárból úgy, hogy legfeljebb 16%-os veszélynél szállsz ki.', gold: 70, ev: 'treasury', check: c => c.tr && c.tr.gain >= 100 && c.tr.risk <= 0.16 },
     { id: 'vakmero', name: 'Vakmerő', text: 'Légy az utolsó sikeres kiszálló a kincstárból, legalább 120 G-vel.', gold: 100, ev: 'treasury', check: c => c.tr && c.tr.lastExit && c.tr.gain >= 120 },
-    { id: 'onfelaldozo', name: 'Önfeláldozó', text: 'Ragadj bent a kincstárban, és ne essen el a várad (legalább 3 gépi támadó ellen).', gold: 0, ev: 'treasury', check: c => c.tr && c.tr.stuck && c.noBreach && c.aiTotal >= 3 },
+    { id: 'onfelaldozo', name: 'Önfeláldozó', text: 'Ragadj bent a kincstárban, és ne essen el a várad.', gold: 0, ev: 'treasury', check: c => c.tr && c.tr.stuck && c.noBreach },
     { id: 'parbajhos', name: 'Párbajhős', text: 'Nyerd meg a párbajodat ebben a körben.', gold: 80, check: c => c.duelWon },
     { id: 'hosszu', name: 'Rendíthetetlen', text: 'Nyerd meg a párbajodat, és ne essen el a várad.', gold: 100, check: c => c.duelWon && c.noBreach },
     { id: 'latnok', name: 'Jó szimat', text: 'Mindkét tipped legyen helyes ebben a körben.', gold: 80, check: c => c.tipsCorrect >= 2 },
     { id: 'hodito', name: 'Hódító', text: 'Legalább 2 katonád jusson be egy ellenfél várába.', gold: 100, minRound: 2, check: c => c.sentSurvivors >= 2 },
-    { id: 'portyazo', name: 'Gazdag portyázó', text: 'Rabolj legalább 120 G-t, és maradjon legalább 1 védőd otthon.', gold: 100, minRound: 2, check: c => c.lootGain >= 120 && c.defLeft >= 1 },
-    { id: 'meztelen', name: 'Meztelen vár', text: 'Egyik oldalon se legyen falad, legalább 3 gépi támadó jöjjön, és ne essen el a várad.', gold: 80, minRound: 2, check: c => c.noWalls && c.aiTotal >= 3 && c.noBreach },
-    { id: 'kardmester', name: 'Kard mestere', text: 'Ne legyen egyetlen íjászod sem, legalább 4 ellenség jöjjön, és ne essen el a várad.', gold: 90, check: c => c.noArchers && c.enemies >= 4 && c.noBreach },
-    { id: 'utolso', name: 'Utolsó emberig', text: 'Ne essen el a várad legalább 3 ellenség ellen, és legfeljebb 1 védőd maradjon.', gold: 100, check: c => c.noBreach && c.enemies >= 3 && c.defLeft <= 1 },
-    { id: 'bevehetetlen', name: 'Bevehetetlen erőd', text: 'Legalább 3 oldalról támadjanak, és ne essen el a várad.', gold: 100, minRound: 3, check: c => c.sidesAttacked >= 3 && c.noBreach },
+    { id: 'portyazo', name: 'Gazdag portyázó', text: 'Rabolj legalább 120 G-t, és maradjon legalább 1 védőd otthon. (Egy bejutott katona 100 G-t hoz, ha van mit elvinni: 2 katona elég.)', gold: 100, minRound: 2, check: c => c.lootGain >= 120 && c.defLeft >= 1 },
+    { id: 'meztelen', name: 'Meztelen vár', text: 'Egyik oldalon se legyen falad, és ne essen el a várad.', gold: 80, minRound: 2, check: c => c.noWalls && c.noBreach },
+    { id: 'kardmester', name: 'Kard mestere', text: 'Ne legyen egyetlen íjászod sem, és ne essen el a várad.', gold: 90, check: c => c.noArchers && c.noBreach },
+    { id: 'utolso', name: 'Utolsó emberig', text: 'Ne essen el a várad, és legfeljebb 1 védőd maradjon életben.', gold: 100, check: c => c.noBreach && c.defLeft <= 1 },
+    { id: 'bevehetetlen', name: 'Bevehetetlen erőd', text: 'Legalább 3 oldalon legyen falad, és ne essen el a várad.', gold: 100, minRound: 3, check: c => c.wallSides >= 3 && c.noBreach },
     { id: 'nyilzapor', name: 'Nyílzápor', text: 'Védő íjászaid lőjenek le legalább 4 támadót, és legfeljebb 1 íjászod vesszen oda.', gold: 80, check: c => c.archerKills >= 4 && c.archerLoss <= 1 },
     { id: 'mindent', name: 'Mindent vagy semmit', text: 'Küldd támadni a sereged legalább felét (min. 2 katona), és ne essen el a várad.', gold: 100, minRound: 2, check: c => c.sentTotal >= 2 && c.sentTotal * 2 >= c.armyStart && c.noBreach },
     { id: 'kiralyvadasz', name: 'Királyvadász', text: 'Legalább 1 katonád jusson be az élen álló játékos várába.', gold: 100, minRound: 2, leaderHunt: true, check: c => c.hitLeader },
@@ -53,24 +53,24 @@
   // ---------- Árnyéktanács ----------
   const COUNCIL = {
     global: [
-      { id: 'wealthTax', name: 'Rendkívüli vagyonadó', text: 'Mindenki elveszti aranya egy részét: az élen álló 50%-ot, a második 30%-ot, a többiek 20%-ot.', cost: 0 },
-      { id: 'plague', name: 'Fekete járvány', text: 'Mindenki elveszti katonái felét, az élen álló kétharmadát.', cost: 0 },
-      { id: 'fire', name: 'Tűzvész', text: 'Minden fal egy szintet romlik.', cost: 0 },
-      { id: 'strike', name: 'Kovácssztrájk', text: 'Ebben a körben minden katona 20 G-vel drágább.', cost: 0 },
-      { id: 'famine', name: 'Éhínség', text: 'Mindenki katonánként 10 G-t veszít (legfeljebb 100 G-t).', cost: 0 },
-      { id: 'invasion', name: 'Invázió', text: 'Minden várra 25%-kal több gépi támadó érkezik.', cost: 0 },
+      { id: 'wealthTax', name: 'Rendkívüli vagyonadó', text: 'Mindenki — TE IS! — elveszti aranya egy részét: az élen álló 50%-ot, a második 30%-ot, a többiek 20%-ot.', cost: 0 },
+      { id: 'plague', name: 'Fekete járvány', text: 'Mindenki — TE IS! — elveszti katonái felét, az élen álló kétharmadát.', cost: 0 },
+      { id: 'fire', name: 'Tűzvész', text: 'Minden fal — A TIÉD IS! — egy szintet romlik.', cost: 0 },
+      { id: 'strike', name: 'Kovácssztrájk', text: 'Ebben a körben minden katona 20 G-vel drágább — NEKED IS!', cost: 0 },
+      { id: 'famine', name: 'Éhínség', text: 'Mindenki — TE IS! — katonánként 10 G-t veszít (legfeljebb 100 G-t).', cost: 0 },
+      { id: 'invasion', name: 'Invázió', text: 'Minden várra — A TIÉDRE IS! — 25%-kal több gépi támadó érkezik.', cost: 0 },
     ],
     targeted: [
       { id: 'bandits', name: 'Rablóbandák', text: 'A célpontra másfélszer annyi gépi támadó jön.', cost: 30 },
       { id: 'sabotage', name: 'Szabotőrök', text: 'A célpont legerősebb fala egy szintet romlik.', cost: 20, needWall: true },
       { id: 'fine', name: 'Pénzbírság', text: 'A célpont legfeljebb 100 G-t veszít.', cost: 30 },
-      { id: 'gates', name: 'Zárt kapuk', text: 'A célpont ebben a körben nem küldhet támadókat.', cost: 20 },
+      { id: 'gates', name: 'Zárt kapuk', text: 'A célpont ebben a körben nem küldhet ki katonát: se támadni, se támogatni.', cost: 20 },
       { id: 'embargo', name: 'Embargó', text: 'A célpont ebben a körben legfeljebb 3 katonát vehet.', cost: 20 },
     ],
     positive: [
-      { id: 'halfWalls', name: 'Féláras falak', text: 'Ebben a körben minden fal fél áron épül, mindenkinek.', cost: 40 },
-      { id: 'feast', name: 'Fosztogatók ünnepe', text: 'Ebben a körben minden bejutott emberi katona +30 G zsákmányt kér.', cost: 40 },
-      { id: 'mercy', name: 'Királyi kegyelem', text: 'Mindenki visszakap 2 várpontot (legfeljebb 10-ig).', cost: 50, needHurt: true },
+      { id: 'halfWalls', name: 'Féláras falak', text: 'Ebben a körben minden fal fél áron épül — mindenkinek, NEKED IS.', cost: 40 },
+      { id: 'feast', name: 'Fosztogatók ünnepe', text: 'Ebben a körben minden bejutott emberi katona +30 G zsákmányt visz — a tieid is, de az ellenfeleidé is.', cost: 40 },
+      { id: 'mercy', name: 'Királyi kegyelem', text: 'Mindenki — TE IS! — visszakap 2 várpontot (legfeljebb 10-ig).', cost: 50, needHurt: true },
     ],
   };
 
@@ -586,8 +586,16 @@
         while (a + s > this.cfg.maxSendPerPlayer) { if (a >= s) a--; else s--; }
         if (a + s > 0) atk = { target: plan.atk.target, side: Math.max(0, Math.min(3, plan.atk.side | 0)), a, s };
       }
+      // támogatás: más játékos várának egy oldalára (nem ugyanoda, akit támadsz), legfeljebb maxSend katona
+      let sup = null;
+      if (G.round >= this.cfg.pvpFromRound && plan.sup && plan.sup.target && plan.sup.target !== p.id && this.P(plan.sup.target) && plan.sup.target !== atk?.target) {
+        let a = Math.max(0, plan.sup.a | 0), s = Math.max(0, plan.sup.s | 0);
+        a = Math.min(a, totA - (atk ? atk.a : 0)); s = Math.min(s, totS - (atk ? atk.s : 0));
+        while (a + s > this.cfg.maxSendPerPlayer) { if (a >= s) a--; else s--; }
+        if (a + s > 0) sup = { target: plan.sup.target, side: Math.max(0, Math.min(3, plan.sup.side | 0)), a, s };
+      }
       // védők: amit kért, a maradékot egyenletesen
-      let remA = totA - (atk ? atk.a : 0), remS = totS - (atk ? atk.s : 0);
+      let remA = totA - (atk ? atk.a : 0) - (sup ? sup.a : 0), remS = totS - (atk ? atk.s : 0) - (sup ? sup.s : 0);
       const def = [0, 1, 2, 3].map(i => {
         const a = Math.min(remA, Math.max(0, plan.def?.[i]?.a | 0)); remA -= a;
         const s = Math.min(remS, Math.max(0, plan.def?.[i]?.s | 0)); remS -= s;
@@ -595,7 +603,7 @@
       });
       for (let k = 0; remA > 0; k++, remA--) def[k % 4].a++;
       for (let k = 0; remS > 0; k++, remS--) def[(k + 2) % 4].s++;
-      return { buy: { a: ba, s: bs }, free: { a: fa, s: fs }, walls, cost: cost(), def, atk, reserveSide: Math.max(0, Math.min(3, plan.reserveSide | 0)) };
+      return { buy: { a: ba, s: bs }, free: { a: fa, s: fs }, walls, cost: cost(), def, atk, sup, reserveSide: Math.max(0, Math.min(3, plan.reserveSide | 0)) };
     }
     runSiege() {
       const G = this.G, R = this.R;
@@ -623,7 +631,7 @@
         const archerLoss = rr.sides.reduce((x, f) => x + f.log.start.def.a - f.def.a, 0);
         const hitLeader = R.leaderBefore.some(l => l !== p.id && (res.results[l].raidedBy[p.id] || 0) > 0);
         R.ctx[p.id] = { ...(R.ctx[p.id] || {}), noBreach: rr.noBreach, aiTotal: R.ai[p.id].total, enemies, sidesAttacked, archerKills, archerLoss,
-          sentSurvivors: rr.sentSurvivors, lootGain: rr.lootGain, defLeft: rr.keep.a + rr.keep.s, noWalls: sp.walls.every(w => w === 0),
+          sentSurvivors: rr.sentSurvivors, lootGain: rr.lootGain, defLeft: rr.keep.a + rr.keep.s, noWalls: sp.walls.every(w => w === 0), wallSides: sp.walls.filter(w => w > 0).length,
           noArchers: sp.def.every(d => d.a === 0) && (!sp.atk || sp.atk.a === 0), sentTotal: sp.atk ? sp.atk.a + sp.atk.s : 0, armyStart: R.armyStart[p.id], hitLeader };
       }
     }
@@ -642,14 +650,14 @@
       }
       const held = this.active().filter(p => res.results[p.id].noBreach).map(p => p.name);
       const fell = this.active().filter(p => !res.results[p.id].noBreach);
-      const QUIPS = ['A várkapitány ma nyugodtan eheti a bejglit!', 'A falak kitartottak, mint a nagymama mákos töltelékje.', 'Az ostromlók hazamehetnek forralt borozni.', 'Ma senki nem jutott a mézeskalácshoz.'];
+      const QUIPS = ['A várkapitány ma nyugodtan eheti a bejglit!', 'A falak kitartottak, mint a nagymama mákos töltelékje.', 'Az ostromlók hazamehetnek forralt borozni.', 'Egy ostromló sem jutott be a vacsoraasztalig — a töltött káposzta biztonságban van.'];
       if (held.length) lines.push(`${held.join(', ')} ${held.length > 1 ? 'megvédték a várukat' : 'megvédte a várát'}. ${this.r.pick(QUIPS)}`);
       for (const p of fell) {
         const rr = res.results[p.id];
         const robbers = res.announcements.filter(a => a.type === 'rob' && a.from === p.id);
         let t = `${p.name} várába ${rr.breached} ellenség tört be (−${rr.hpLost ?? rr.breached} várpont)`;
         const humanLoot = robbers.reduce((x, a) => x + a.gold, 0), aiLoot = Math.max(0, (rr.lootLost || 0) - humanLoot);
-        if (robbers.length) t += ', ' + robbers.map(a => `${this.name(a.by)} ${a.gold} aranyat rabolt tőle`).join(', ');
+        if (robbers.length) t += ', ' + robbers.map(a => `${this.name(a.by)} ${a.gold} aranyat${a.vp ? ` és ${a.vp} győzelmi pontot` : ''} rabolt tőle`).join(', ');
         if (aiLoot) t += `${robbers.length ? ', és ' : ', '}a gépi rablók ${aiLoot} aranyat vittek el`;
         lines.push(t + '.');
       }
@@ -657,6 +665,14 @@
       const maxB = Math.max(...this.active().map(p => res.results[p.id].breached));
       R.prophecyHits = [];
       if (maxB > 0) for (const [id, t] of Object.entries(R.prophecy)) if (t && res.results[t]?.breached === maxB && this.P(id)) { this.P(id).gold += 10; R.prophecyHits.push(id); R.priv[id] = { ...(R.priv[id] || {}), prophecyHit: true }; }
+      for (const p of this.active()) {          // támogatás
+        const rr = res.results[p.id], sp = R.finalPlans[p.id]?.sup; if (!sp) continue;
+        let t = `${p.name} ${sp.a + sp.s} katonával támogatta ${this.name(sp.target)} várát`;
+        t += rr.supKills ? `, és ${rr.supKills} támadót győztek le (+${rr.supKills * this.cfg.vp.supportKill} győzelmi pont).` : '.';
+        lines.push(t);
+      }
+      for (const p of this.active()) { const n = res.results[p.id].supKilledN; if (n) lines.push(`${p.name} katonái ${n} támogatót kaszaboltak le a falon (+${n * this.cfg.vp.killSupporter} győzelmi pont).`); }
+      lines.push(...this.personalQuips(res, held));
       const done = this.active().filter(p => R.missionResults[p.id]?.ok);
       if (done.length) lines.push(`Küldetést teljesített: ${done.map(p => p.name).join(', ')}.`);
       const rk = this.ranks(); const lead = this.active().filter(p => rk[p.id] === 1);
@@ -665,17 +681,40 @@
       G.history.push({ round: G.round, lines, robs: res.announcements.filter(a => a.type === 'rob') });
       this.say([HELP.PHASE.results.first, { say: lines.join(' ') }]);
     }
+    // a narrátor kicsit „személyeskedik”: körönként legfeljebb 2 baráti beszólás, névvel
+    personalQuips(res, held) {
+      const R = this.R, pool = [], pk = a => this.r.pick(a);
+      for (const p of this.active()) {
+        const rr = res.results[p.id], c = R.ctx[p.id] || {}, n = p.name;
+        if (c.sentTotal > 0 && !c.sentSurvivors && !rr.lootGain) pool.push(pk([
+          `${n} serege elindult hódítani… most a tábori konyhán kérnek egy kis forró teát.`,
+          `${n} katonái úgy rohamoztak, mint a rokonok a hidegtálra — csak éppen nem jutottak oda.`]));
+        if (rr.lootGain >= 150) pool.push(pk([
+          `${n} úgy hordta haza az aranyat, mint gyerek a szaloncukrot a fáról: senki nem látta, de mind eltűnt.`,
+          `${n} zsákja ma gyanúsan nehéz. A Jézuska is megnézi kétszer, mit hozott.`]));
+        if (rr.breached >= 3) pool.push(pk([
+          `${n}, a falaidon most több a lyuk, mint a nagyi horgolt terítőjén.`,
+          `${n} vára ma nyitott ház volt. Mindenki bejött, csak éppen bejgli nem maradt.`]));
+        if (rr.noBreach && c.enemies >= 6) pool.push(pk([
+          `${n} vára állt, mint a karácsonyfa a nappali sarkában — kicsit ferdén, de állt.`,
+          `${n} falairól úgy pattantak vissza a támadók, mint a gyerekek az ajtóról karácsony este, amíg díszítenek.`]));
+      }
+      const order = this.active().slice().sort((a, b) => a.vp - b.vp);
+      if (this.G.round >= 2 && order.length > 2) pool.push(`${order[0].name}, ne csüggedj: a legszebb ajándékot mindig a végére hagyják.`);
+      const out = []; while (pool.length && out.length < 2) out.push(pool.splice(this.r.int(0, pool.length - 1), 1)[0]);
+      return out;
+    }
     finalize() {
       const G = this.G;
-      for (const p of this.active()) { p.finalHpVp = p.hp * this.cfg.vp.hp; p.finalGoldVp = Math.floor(p.gold / this.cfg.goldPerVp); p.vpBeforeFinal = p.vp; p.vp += p.finalHpVp + p.finalGoldVp; }
+      for (const p of this.active()) { p.finalHpVp = p.hp * this.cfg.vp.hp; p.finalGoldVp = Math.floor(p.gold / this.cfg.goldVpUnit) * this.cfg.goldVpEach; p.finalArmyVp = (p.a + p.s) * (this.cfg.vp.soldier || 0); p.vpBeforeFinal = p.vp; p.vp += p.finalHpVp + p.finalGoldVp + p.finalArmyVp; }
       const order = this.active().slice().sort((a, b) => b.vp - a.vp || b.gold - a.gold);
-      G.final = order.map(p => ({ id: p.id, vp: p.vp, hpVp: p.finalHpVp, goldVp: p.finalGoldVp, gold: p.gold, hp: p.hp, missions: p.missionsDone.length }));
+      G.final = order.map(p => ({ id: p.id, vp: p.vp, hpVp: p.finalHpVp, goldVp: p.finalGoldVp, armyVp: p.finalArmyVp, gold: p.gold, hp: p.hp, missions: p.missionsDone.length }));
       const best = (f, label, unit) => { const m = Math.max(...this.active().map(f)); if (m <= 0) return null; return { label, who: this.active().filter(p => f(p) === m).map(p => p.name), value: m + unit }; };
       G.awards = [best(p => p.stats.loot, 'Legnagyobb fosztogató', ' G'), best(p => p.stats.duelsWon || 0, 'Párbajbajnok (legtöbb megnyert párbaj)', ''),
         best(p => p.stats.bestExit, 'Legvakmerőbb kincstári kiszálló', ' G'), best(p => p.missionsDone.length, 'Legtöbb teljesített küldetés', ''),
         best(p => p.stats.held, 'Bevehetetlen vár (legtöbb megvédett ostrom)', ' kör')].filter(Boolean);
       const w = order.filter(p => p.vp === order[0].vp && p.gold === order[0].gold);
-      this.say([HELP.PHASE.final.first, { say: `A végeredményhez hozzáadtuk a megmaradt várpontokat és az aranyat is: minden ${this.cfg.goldPerVp} arany egy pont. A győztes: ${w.map(p => p.name).join(' és ')}, ${order[0].vp} ponttal! Gratulálunk!` }]);
+      this.say([HELP.PHASE.final.first, { say: `A végeredményhez hozzáadtuk a megmaradt várpontokat és az aranyat is: minden ${this.cfg.goldVpUnit} arany ${this.cfg.goldVpEach} pont, minden megmaradt katona ${this.cfg.vp.soldier} pont. A győztes: ${w.map(p => p.name).join(' és ')}, ${order[0].vp} ponttal! Gratulálunk!` }]);
     }
 
     // ---------- botok ----------
@@ -713,7 +752,7 @@
       const G = this.G, R = this.R, sp = G.players.map(p => this.shown(p)), rk = E.ranks(sp);
       const v = {
         ph: this.phaseKey(), phase: G.phase, speed: this.speed, round: G.round, maxRounds: G.maxRounds, bonusAsked: G.bonusAsked, deadline: G.deadline, phaseStart: G.phaseStart, serverNow: now(), narr: G.narr,
-        players: sp.map(p => ({ id: p.id, name: p.name, color: p.color, isBot: p.isBot, connected: p.connected, hp: p.hp, vp: p.vp, walls: p.walls,
+        players: sp.map(p => ({ id: p.id, name: p.name, color: p.color, isBot: p.isBot, connected: p.connected, hp: p.hp, vp: p.vp, walls: p.walls, gold: p.gold,
           army: p.a + p.s, tier: R?.tiers && G.phase === 'planning' ? R.tiers[p.id] : E.tier(p, this.cfg), rank: rk[p.id], ready: !!R?.ready?.has(p.id) })),
         ann: G.ann, mg: R?.mg, ev: R?.ev, mgName: R ? MG[R.mg].name : null, help: G.help, brief: G.brief, introStep: G.introStep,
       };
@@ -737,7 +776,7 @@
       if (G.phase === 'results') {
         v.robs = R.siege.announcements.filter(a => a.type === 'rob');
         // ki rabolt kitől és mennyit (a gépi rablókkal együtt)
-        v.robTable = this.active().map(p => { const rr = R.siege.results[p.id], by = v.robs.filter(a => a.from === p.id).map(a => ({ by: a.by, gold: a.gold }));
+        v.robTable = this.active().map(p => { const rr = R.siege.results[p.id], by = v.robs.filter(a => a.from === p.id).map(a => ({ by: a.by, gold: a.gold, vp: a.vp || 0 }));
           const hum = by.reduce((x, a) => x + a.gold, 0); return { id: p.id, lost: rr.lootLost || 0, by, ai: Math.max(0, (rr.lootLost || 0) - hum), breached: rr.breached, hpLost: rr.hpLost ?? rr.breached, gain: rr.lootGain || 0 }; });
       }
       if (G.phase === 'planning') v.mods = { strike: !!R.mods.strike, halfWalls: !!R.mods.halfWalls };
@@ -778,7 +817,7 @@
         const rr = R.siege.results[pid];
         v.siege = { sides: rr.sides.map(f => f.log), breached: rr.breached, hpLost: rr.hpLost ?? rr.breached, kills: rr.kills, lootLost: rr.lootLost, lootGain: rr.lootGain, interest: rr.interest,
           vpGain: rr.vpGain, robbed: rr.robbed, raidedBy: rr.raidedBy, sentSurvivors: rr.sentSurvivors, sentLost: rr.sentLost, wallsDecayed: rr.wallsDecayed,
-          atk: R.finalPlans[pid].atk };
+          atk: R.finalPlans[pid].atk, sup: R.finalPlans[pid].sup, supKills: rr.supKills, supKilledN: rr.supKilledN, supBack: rr.supBack, supLost: rr.supLost };
         if (G.phase === 'results') v.mission = R.missionResults?.[pid] || null;
       }
       if (G.phase === 'vote') v.myVote = R.votes[pid] ?? null;

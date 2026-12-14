@@ -192,7 +192,7 @@ input:focus{outline:none;border-color:var(--gold)}
 .ring.low b{color:var(--red2)}
 .tablo .main{display:flex;flex-direction:column;min-height:0}
 /* a „safe center” nem vágja le a túl magas tartalom tetejét */
-.stage{flex:1;min-height:0;overflow:auto;background:linear-gradient(180deg,#1d2645cc,#141b33cc);border:1px solid var(--line);border-radius:24px;padding:20px 28px;display:flex;flex-direction:column;justify-content:flex-start;align-items:center;text-align:center;box-shadow:0 10px 30px #0008}
+.stage{flex:1;min-height:0;overflow:hidden;background:linear-gradient(180deg,#1d2645cc,#141b33cc);border:1px solid var(--line);border-radius:24px;padding:20px 28px;display:flex;flex-direction:column;justify-content:flex-start;align-items:center;text-align:center;box-shadow:0 10px 30px #0008}
 .stage h1{font-size:58px;margin:.05em 0}.stage h2{font-size:38px}.stage p{font-size:28px;max-width:1000px}
 .stage .emoji{font-size:84px;line-height:1}
 .stage .pot{font-size:96px!important;line-height:1}
@@ -335,7 +335,7 @@ input:focus{outline:none;border-color:var(--gold)}
 .ostromsvg .clashfx{animation:clash .45s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:center}
 .ostromsvg .castle-hit{animation:pulse .6s 3}
 .whobox{font-size:15px;line-height:1.5}.sidewho{padding:3px 0;border-bottom:1px solid #ffffff14}.sidewho.pvp{background:#f5c54214;border-radius:6px;padding:4px 6px}
-.stage{overflow-y:auto;overflow-x:hidden;min-height:0}
+.stage{overflow:hidden;min-height:0}   /* a tableten soha nincs görgetés: a tartalom kicsinyedik (fitStage) */
 
 /* --- 2026-12-14 (4. kör): barakk, szabályok a telefonon, rablások --- */
 .rulesbtn{padding:4px 10px;font-size:14px;min-height:0;border-radius:999px;white-space:nowrap}

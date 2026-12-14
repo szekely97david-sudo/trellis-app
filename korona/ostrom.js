@@ -21,7 +21,10 @@
     const cnt = (lst, o, t) => lst.filter(u => u.owner === o && u.type === t).length;
     const owners = [...new Set(st.hum.map(u => u.owner))];
     owners.forEach(o => ['a', 's'].forEach(t => { const n0 = cnt(st.hum, o, t), n1 = cnt(ar.hum, o, t), n2 = cnt(en.hum, o, t); for (let i = 0; i < n0; i++) atk.push({ t, own: o, dies: i >= n1 ? 1 : i >= n2 ? 2 : 9 }); }));
-    return { def, atk, owners };
+    // támogatók: a falon belül állnak, a küldő színében
+    const sups = st.sup || [], supOwners = [...new Set(sups.map(u => u.owner))];
+    supOwners.forEach(o => ['a', 's'].forEach(t => { const n0 = cnt(sups, o, t), n1 = cnt(ar.sup || [], o, t), n2 = cnt(en.sup || [], o, t); for (let i = 0; i < n0; i++) def.push({ t, own: o, sup: true, dies: i >= n1 ? 1 : i >= n2 ? 2 : 9 }); }));
+    return { def, atk, owners, supOwners };
   }
 
   /* svg(sides, step, opt) — opt: { hexOf(ownerId), big, wallsOf: [0..2]×4, breached } */
@@ -31,11 +34,11 @@
     // vár
     out += `<rect x="${C - HALF}" y="${C - HALF}" width="${HALF * 2}" height="${HALF * 2}" rx="6" fill="#3b3226" stroke="#0007" stroke-width="2"/>`;
     sides.forEach((L, sd) => {
-      const w = L.start.wall ? (L.start.wall >= 3 ? 2 : 1) : 0;
+      const w = Math.max(0, Math.min(2, L.start.wall | 0));   // a fal szintje: 0 nincs, 1 fakerítés, 2 kőfal
       const [x1, y1] = rot(C - HALF, C - HALF, sd), [x2, y2] = rot(C + HALF, C - HALF, sd);
       out += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${wallCol[w]}" stroke-width="${wallW[w]}" stroke-linecap="round" ${w ? '' : 'stroke-dasharray="6 6"'}/>`;
     });
-    const breached = sides.reduce((x, L) => x + L.end.ai.a + L.end.ai.s + L.end.hum.length, 0);
+    const breached = sides.reduce((x, L) => x + L.end.ai.a + L.end.ai.s + L.end.hum.length, 0);   // (a sebesült a páncélosok között számít)
     out += `<text x="${C}" y="${C + 14}" text-anchor="middle" font-size="34" class="${step === 3 && breached ? 'castle-hit' : step === 3 ? 'castle-ok' : ''}">${step === 3 && breached ? '🔥' : '🏰'}</text>`;
     // egységek
     sides.forEach((L, sd) => {

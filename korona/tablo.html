@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>A Korona Ára — Tábla</title><link rel="stylesheet" href="style.css"><link rel="manifest" href="tablo.webmanifest"><link rel="apple-touch-icon" href="ikon-192.png">
+<title>A Korona Ára — Tábla</title><link rel="stylesheet" href="style.css?v=20261214f"><link rel="manifest" href="tablo.webmanifest"><link rel="apple-touch-icon" href="ikon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0c121b"></head>
 <body>
 <div class="tablo">
@@ -11,7 +11,7 @@
     <span class="ring" id="ring"><svg width="84" height="84" viewBox="0 0 84 84"><circle cx="42" cy="42" r="36" fill="none" stroke="#ffffff1a" stroke-width="8"/><circle id="ringArc" cx="42" cy="42" r="36" fill="none" stroke="#f5c542" stroke-width="8" stroke-linecap="round" stroke-dasharray="226.2" stroke-dashoffset="0"/></svg><b id="ringTxt"></b></span>
   </div>
   <div class="main">
-    <div class="stage" id="stage"><div id="stageMain" style="display:flex;flex-direction:column;align-items:center;width:100%"></div><div id="stageReady"></div></div>
+    <div class="stage" id="stage"><div id="stageFit" style="width:100%;display:flex;flex-direction:column;align-items:center"><div id="stageMain" style="display:flex;flex-direction:column;align-items:center;width:100%"></div><div id="stageReady"></div></div></div>
     <div class="narrcap needtap" id="narrCap">👆 Érintsd meg a képernyőt, hogy a narrátor megszólalhasson.</div>
     <div class="helpbox" id="help"></div>
     <div class="hostbar">
@@ -25,7 +25,7 @@
   </div>
   <div class="board" id="board"></div>
 </div>
-<script src="engine.js"></script><script src="help.js"></script><script src="game.js"></script><script src="firebase-config.js"></script><script src="net.js"></script><script src="qr.js"></script><script src="parbaj.js"></script><script src="ostrom.js"></script>
+<script src="engine.js?v=20261214f"></script><script src="help.js?v=20261214f"></script><script src="game.js?v=20261214f"></script><script src="firebase-config.js?v=20261214f"></script><script src="net.js?v=20261214f"></script><script src="qr.js?v=20261214f"></script><script src="parbaj.js?v=20261214f"></script><script src="ostrom.js?v=20261214f"></script>
 <script>
 'use strict';
 const qs = new URLSearchParams(location.search);
@@ -77,7 +77,12 @@ function duelPaint() {
   const D = gm.R.duel, nm = id => id === 'lovag' ? 'Lovag' : (P(id)?.name || '?'), hx = id => id === 'lovag' ? '#8d5a2b' : C[P(id)?.color ?? 0].hex;
   sims.forEach((x, pi) => {
     const cv = document.getElementById('dcv' + pi); if (!cv) return;
-    const [W, H] = KoronaParbaj.SIZE[D.game], n = sims.length, maxH = innerHeight * (n > 2 ? .36 : .52), w = Math.round(Math.min((cv.parentElement.clientWidth || 200) - 16, maxH * W / H));
+    // minden pár kiférjen görgetés nélkül: álló pályánál egy sorban, fekvőnél legfeljebb 2 oszlop
+    const [W, H] = KoronaParbaj.SIZE[D.game], n = sims.length, cols = W < H ? Math.min(n, 4) : Math.min(n, 2), rows = Math.ceil(n / cols);
+    const grid = cv.closest('.duelgrid'); if (grid && grid.dataset.cols != cols) { grid.dataset.cols = cols; grid.style.gridTemplateColumns = `repeat(${cols}, 1fr)`; }
+    const st = document.getElementById('stage'), cell = cv.parentElement, over = [...cell.children].filter(e => e !== cv).reduce((x, e) => x + e.offsetHeight, 0) + 20;   // nevek, pont, felirat a rajz körül
+    const top = (grid ? grid.getBoundingClientRect().top - st.getBoundingClientRect().top : 90) + 24, maxH = Math.max(80, (st.clientHeight - top) / rows - over - 12);
+    const w = Math.round(Math.min((cv.parentElement.clientWidth || 200) - 16, maxH * W / H));
     if (w > 0 && cv.width !== w) { cv.width = w; cv.height = Math.round(w * H / W); cv.style.width = w + 'px'; }
     const sn = x.snap(); KoronaParbaj.draw(cv, D.game, sn, { now: Date.now(), me: null, seed: D.seed + pi * 7919, names: D.pairs[pi].map(nm), hex: D.pairs[pi].map(hx), prev: null, pending: 0 });
     const sc = document.getElementById('dsc' + pi); if (sc) sc.textContent = Math.min(sn.sc[0], 5) + ' : ' + Math.min(sn.sc[1], 5);
@@ -85,7 +90,11 @@ function duelPaint() {
   });
 }
 requestAnimationFrame(duelPaint);
-setInterval(() => { if (sims && gm.G.phase === 'duel' && gm.R?.duel?.running) publish(); }, 120);
+// párbaj közben: a kicsi gyors állás 50 ms-onként a külön „live” ágon; a teljes állás csak mp-enként (pontszám, tartalék a régi szabályhoz)
+const duelOn = () => sims && gm.G.phase === 'duel' && gm.R?.duel?.running;
+setInterval(() => { if (duelOn() && net.publishLive) net.publishLive(JSON.stringify({ k: simsKey, s: sims.map(x => x.snap()) })); }, 50);
+let lastFull = 0;   // ha a szerver még nem engedi a live ágat (régi szabály), marad a régi, 120 ms-os teljes közzététel
+setInterval(() => { if (duelOn() && (net.liveBad || !net.publishLive || Date.now() - lastFull > 1000)) { lastFull = Date.now(); publish(); } }, 120);
 net.onAction((token, action) => {
   if (token === 'host') return;
   if (action.type === 'duelPress') {   // a gombnyomás közvetlenül a bíróhoz megy
@@ -246,7 +255,10 @@ const G_ = () => gm.G;
 // a teendő-doboz: mit csináljatok most (nagy betűvel), és mire jó
 function renderHelp(v) {
   const box = document.getElementById('help'), h = KoronaHelp.PHASE[v.help];
-  if (!h || v.phase === 'lobby' || v.phase === 'intro' || !(h.todo || []).length || (v.phase === 'duel' && !v.brief) || v.phase === 'siege') { box.style.display = 'none'; box.dataset.k = ''; return; }
+  // a szabály csak addig látszik, amíg nem történik semmi; ha megy a játék vagy jön az eredmény, a történés kapja a helyet
+  const live = !v.brief && ['minigame', 'treasury', 'duel', 'siege'].includes(v.phase);
+  const result = ['mg_result', 'duel_result', 'tips_result', 'treasury_result', 'tax_result', 'council', 'results', 'vote_result', 'draw', 'final'].includes(v.phase);
+  if (!h || v.phase === 'lobby' || v.phase === 'intro' || !(h.todo || []).length || live || result) { box.style.display = 'none'; box.dataset.k = ''; return; }
   const k = v.help + '|' + v.brief + '|' + v.round; if (box.dataset.k === k) return; box.dataset.k = k;
   box.style.display = '';
   box.innerHTML = `<div class="hb-t">📌 Most:</div><ol>${h.todo.map(t => `<li>${esc(t)}</li>`).join('')}</ol>${h.why ? `<div class="hb-why">💡 ${esc(h.why)}</div>` : ''}${v.brief ? '<div class="hb-brief">⏳ Ha mindenki figyel, a játékvezető megnyomja: <b>' + (v.phase === 'treasury' ? 'Kincstár nyitása' : 'Indul az óra') + '</b></div>' : ''}`;
@@ -267,7 +279,7 @@ function render() {
   document.getElementById('board').innerHTML = `<h2>${G.phase === 'lobby' ? 'Játékosok' : 'Állás'}</h2>` + order.map(p => `<div class="pl ${G.phase !== 'lobby' && p.rank === 1 ? 'lead' : ''}" style="border-left:8px solid ${C[p.color].hex}">
     <div class="rk">${G.phase === 'lobby' ? '' : p.rank + '.'}</div>${av(p, showReady && !p.ready ? '' : '')}
     <div style="min-width:0"><div class="nm">${G.phase !== 'lobby' && p.rank === 1 ? '👑 ' : ''}${esc(p.name)}${p.connected === false ? ' 📵' : ''}${showReady ? (p.ready ? ' <span class="green">✔</span>' : ' <span class="muted">⏳</span>') : ''}</div>
-    <div class="sub">❤️ ${p.hp} · ⚔️ ${p.army}${p.walls.some(w => w) ? ' · 🧱 ' + p.walls.filter(w => w).length : ''}</div></div>
+    <div class="sub">❤️ ${p.hp} · <span class="gold">💰 ${p.gold}</span></div></div>
     <div class="vp">${p.vp}<small>⭐</small></div></div>`).join('');
   // színpad
   let h = '';
@@ -323,19 +335,30 @@ ${v.phase === 'treasury_result' ? tipBox(v) : ''}`; break; }
     case 'results': {
       const cls = l => /tört be|rabolt|vittek el/.test(l) ? 'bad' : /megvédte|teljesített/.test(l) ? 'good' : 'info';
       const rows = (v.robTable || []).filter(r => r.lost > 0);
-      const robT = `<h2 style="margin:14px 0 4px">💰 Ki rabolt kitől?</h2>${rows.length ? `<table class="robtable">${rows.map(r => `<tr><td>${pname(r.id)}<br><span class="red">−${r.lost} arany</span></td><td>${r.by.map(b => `${pname(b.by)} elvitt <b class="gold">${b.gold}</b>`).join('<br>')}${r.ai ? `${r.by.length ? '<br>' : ''}🤖 gépi rablók: <b>${r.ai}</b>` : ''}</td></tr>`).join('')}</table>` : '<p>Ebben a körben senkit nem raboltak ki.</p>'}`;
+      const robT = `<h2 style="margin:14px 0 4px">💰 Ki rabolt kitől?</h2>${rows.length ? `<table class="robtable">${rows.map(r => `<tr><td>${pname(r.id)}<br><span class="red">−${r.lost} arany</span></td><td>${r.by.map(b => `${pname(b.by)} elvitt <b class="gold">${b.gold}</b>${b.vp ? ` és <b>${b.vp} ⭐</b>` : ''}`).join('<br>')}${r.ai ? `${r.by.length ? '<br>' : ''}🤖 gépi rablók: <b>${r.ai}</b>` : ''}</td></tr>`).join('')}</table>` : '<p>Ebben a körben senkit nem raboltak ki.</p>'}`;
       h = `<h1 class="res">📜 ${G.round === 5 ? 'A ráadáskör' : 'A ' + G.round + '. kör'} eredménye</h1><ul class="ann ${v.ann.length > 5 ? 'many' : ''}">${v.ann.filter(l => !/tört be/.test(l)).map((l, i) => `<li class="${cls(l)}" style="animation-delay:${i * 1.2}s">${esc(l)}</li>`).join('')}${v.robTable.filter(r => r.breached > 0).map(r => `<li class="bad">${pname(r.id)}: ${r.breached} ellenség tört be (−${r.hpLost} ❤️)</li>`).join('')}</ul>${robT}`; break; }
     case 'vote': h = `<div class="emoji">🎲</div><h1>Játsszunk még egy kört?</h1><p>Szavazzatok a telefonotokon! Legalább ${Math.floor(v.players.length / 2) + 1} igen kell.</p>`; break;
     case 'vote_result': h = `<div class="emoji pop">${v.vote.yes_ ? '🎉' : '🏁'}</div><h1>${v.vote.yes_ ? 'Jön a ráadáskör!' : 'Nincs ráadáskör'}</h1><h2>${v.vote.yes} igen (kellett: ${v.vote.need})</h2>`; break;
     case 'draw': h = `<div class="emoji pop">🎲</div><h1>Sorsolás</h1><h2>🎮 Minijáték: ${esc(v.bonusPlan.mgName)}</h2><h2>${v.bonusPlan.ev === 'tax' ? '👑 Esemény: Királyi adó' : '💰 Esemény: Királyi kincstár'}</h2>`; break;
     case 'final':
-      h = `<h1>🏆 Végeredmény</h1><table class="fintable">` + v.final.map((f, i) => `<tr class="fadein" style="animation-delay:${(v.final.length - i) * .5}s"><td>${['🥇', '🥈', '🥉'][i] || i + 1 + '.'}</td><td>${pname(f.id)}</td><td class="gold"><b>${f.vp}</b></td><td class="muted" style="font-size:18px">❤️ várpontokért +${f.hpVp} ⭐, 💰 aranyért +${f.goldVp} ⭐</td></tr>`).join('') + `</table>
+      h = `<h1>🏆 Végeredmény</h1><table class="fintable">` + v.final.map((f, i) => `<tr class="fadein" style="animation-delay:${(v.final.length - i) * .5}s"><td>${['🥇', '🥈', '🥉'][i] || i + 1 + '.'}</td><td>${pname(f.id)}</td><td class="gold"><b>${f.vp}</b></td><td class="muted" style="font-size:18px">❤️ várpontokért +${f.hpVp} ⭐, 💰 aranyért +${f.goldVp} ⭐, ⚔️ katonákért +${f.armyVp || 0} ⭐</td></tr>`).join('') + `</table>
         <h2 style="margin-top:20px">🎖️ Különdíjak</h2>${v.awards.map(a => `<p style="font-size:22px;margin:4px">${esc(a.label)}: <b>${a.who.map(esc).join(', ')}</b> (${a.value})</p>`).join('')}`; break;
   }
   // a fő tartalmat csak változáskor írjuk újra (különben az animációk minden „kész” jelzésnél újraindulnának)
   if (h !== lastStage) { lastStage = h; document.getElementById('stageMain').innerHTML = h; }
-  document.getElementById('stageReady').innerHTML = showReady ? readyLine() : '';
+  const rl = showReady ? readyLine() : '', sr = document.getElementById('stageReady'); if (sr.innerHTML !== rl) sr.innerHTML = rl;
+  fitStage();
 }
+// a tableten SOHA nincs görgetés: ha a tartalom nem fér ki, kicsinyítjük (a párbaj rajzai maguk igazodnak)
+function fitStage() {
+  const st = document.getElementById('stage'), f = document.getElementById('stageFit');
+  if (gm.G.phase === 'duel' && !gm.G.brief) { f.style.zoom = 1; return; }
+  f.style.zoom = 1;
+  const cs = getComputedStyle(st), have = st.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom), need = f.scrollHeight;
+  f.style.zoom = need > have && need > 0 ? Math.max(.4, have / need).toFixed(3) : 1;
+}
+addEventListener('resize', fitStage);
+setInterval(fitStage, 700);   // az animációk / betöltődő elemek után is
 let lastStage = null;
 publish();
 </script></body></html>
