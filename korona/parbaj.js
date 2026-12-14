@@ -1,293 +1,442 @@
 /* A KORONA ÁRA — párbaj-minijátékok: két játékos egymás ellen, mindenki a saját telefonján, egy gombbal.
-   A tablet a bíró: KoronaParbaj.Sim futtatja a fizikát és a pontozást (botoknak is ő nyom).
-   A telefonok a gombnyomást időbélyeggel küldik; a tablet kb. 8-szor másodpercenként közzéteszi az állást (snap),
-   a telefon ebből rajzol (KoronaParbaj.draw), két állás között simítva. Ami az időből kiszámolható
-   (erőmérő, gurulás, akadályok), azt a telefon maga számolja, így folyamatos marad.
-   Oldalak: 0 = a pár első tagja, 1 = a második. A rajzon mindig a néző van alul / balra. */
+   A működés a PARBAJ_MUKODES.md szerint (a 12 MiniBattles elve, saját kóddal és rajzzal):
+     foci  — nyomva tartva fut előre, elengedve megáll és forog;
+     hoki  — az ütő magától jár, a gomb megfordítja;
+     kupa  — nyomva tartva fent a flipper; a labda annak a színét kapja, aki utoljára ütötte; a kupák elfoglalhatók;
+     golf  — nyomás: rögzíti a lengő célzást; nyomva tartva jár az erőmérő; elengedés: ütés.
+   Mindegyik 5 pontig megy, legfeljebb 90 mp-ig (akkor a vezető nyer).
+   A tablet a bíró: KoronaParbaj.Sim futtatja a fizikát (botoknak is ő nyom); a telefonok a gomb lenyomását ÉS
+   felengedését küldik időbélyeggel; a tablet kb. 8-szor mp-enként közzéteszi az állást, a telefon ebből rajzol,
+   két állás között simítva. Oldalak: 0 = a pár első tagja, 1 = a második. A rajzon mindig a néző van alul / balra. */
 (function (root) {
   'use strict';
   const mk = root.KoronaEngine.makeRng;
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-  const WIN = 3;   // ennyi pontig megy (vagy az idő végéig)
-  const DUR = { hoki: 50000, kupa: 40000, auto: 45000, golf: 45000 };
-  const SIZE = { hoki: [500, 760], auto: [500, 760], kupa: [1000, 620], golf: [1000, 560] };
-
-  // ---------- közös: háromszögjel (erőmérő, oda-vissza mozgás) ----------
+  const WIN = 5;
+  const DUR = { foci: 90000, hoki: 90000, kupa: 90000, golf: 90000 };
+  const SIZE = { foci: [600, 1000], hoki: [600, 1000], kupa: [1280, 720], golf: [1280, 720] };
+  const STEP = 1000 / 60;
+  const TAU = Math.PI * 2;
+  const wrapA = a => { a %= TAU; if (a > Math.PI) a -= TAU; if (a < -Math.PI) a += TAU; return a; };
   const tri = (t, per) => { const x = ((t % per) + per) % per / per; return x < .5 ? x * 2 : 2 - x * 2; };
+  const hyp = Math.hypot;
 
-  // ================= LÉGHOKI (álló pálya 500×760; 0. oldal lent, 1. fent) =================
-  const HK = { L: 20, R: 480, T: 20, B: 740, gL: 165, gR: 335, pr: 17, mr: 30, base: [660, 100], lunge: 170 };
-  const hkMalletX = (side, t, t0) => 250 + 185 * Math.sin((t - t0) / 1250 + (side ? Math.PI * .7 : 0));
-  const hkLunge = (t, at) => { if (at == null) return 0; const d = t - at; return d < 0 ? 0 : d < 170 ? HK.lunge * d / 170 : d < 520 ? HK.lunge * (1 - (d - 170) / 350) : 0; };
-  function hkMallet(side, t, t0, lungeAt) { const l = hkLunge(t, lungeAt); return { x: hkMalletX(side, t, t0), y: HK.base[side] + (side ? l : -l) }; }
-
-  // ================= AUTÓVERSENY (500×760; két út, mindegyiken két sáv) =================
-  const AU = { carY: 640, laneX: [62, 184], speed: t => Math.min(640, 300 + t * 7) };   // t: mp
-  function auObstacles(seed) { const r = mk(seed + 5), o = []; let d = 700; for (let i = 0; i < 400; i++) { o.push({ id: i, d, lane: r.int(0, 1) }); d += 230 + r() * 200; } return o; }
-
-  // ================= FLIPPERES KUPADOBÁS (1000×620; 0. oldal bal, 1. jobb) =================
-  const KU = { cupX: [300, 400, 500, 600, 700], cupY: 520, cupHalf: 33, pivot: [70, 300], tip: [235, 395], roll: 950, fall: 650, fly: 1100, wait: 700 };
-  const kuLand = s => 290 + 440 * s;   // a 0. oldal szemszögéből (a jobb oldal tükrözve)
-  // a labda életciklusa egy oldalon: esik -> gurul a flipperen -> (lövés) repül / leesik -> vár
-  function kuBallAt(b, t) {
-    if (!b) return null;
-    const d = t - b.t0;
-    if (b.st === 'drop') { if (d < KU.fall) { const k = d / KU.fall; return { x: 150, y: 40 + (KU.pivot[1] - 50) * k * k, st: 'drop' }; } return kuBallAt({ st: 'roll', t0: b.t0 + KU.fall }, t); }
-    if (b.st === 'roll') { const s = clamp(d / KU.roll, 0, 1.2); if (s <= 1) return { x: KU.pivot[0] + 40 + (KU.tip[0] - KU.pivot[0] - 40) * s, y: KU.pivot[1] + 12 + (KU.tip[1] - KU.pivot[1]) * s - 14, s, st: 'roll' };
-      const k = (d - KU.roll) / 400; return { x: KU.tip[0] + 30 * k, y: KU.tip[1] + 200 * k * k, st: 'lost' }; }
-    if (b.st === 'fly') { const k = clamp(d / KU.fly, 0, 1), x = b.x0 + (b.x1 - b.x0) * k, y = b.y0 + (KU.cupY - b.y0) * k - 420 * k * (1 - k); return { x, y, st: 'fly', k }; }
-    return null;
+  // kör és szakasz (kapszula): a legközelebbi pont és a távolság
+  function segHit(px, py, ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1;
+    const u = clamp(((px - ax) * dx + (py - ay) * dy) / L2, 0, 1), qx = ax + dx * u, qy = ay + dy * u;
+    return { qx, qy, u, d: hyp(px - qx, py - qy) };
+  }
+  // pattanás egy felületről (n irányú normális), a felület saját sebességével (vx0, vy0); fr: súrlódás
+  function bounce(b, nx, ny, e, vx0 = 0, vy0 = 0, fr = 0) {
+    let rx = b.vx - vx0, ry = b.vy - vy0; const vn = rx * nx + ry * ny;
+    if (vn >= 0) return false;
+    rx -= (1 + e) * vn * nx; ry -= (1 + e) * vn * ny;
+    if (fr) { const tx = -ny, ty = nx, vt = rx * tx + ry * ty; rx -= fr * vt * tx; ry -= fr * vt * ty; }
+    b.vx = rx + vx0; b.vy = ry + vy0; return true;
   }
 
-  // ================= GOLF (1000×560; 0. oldal bal szikla, 1. jobb) =================
-  const GO = { ballX: 95, ballY: 322, hole: 500, holeHalf: 38, islL: 410, islR: 590, per: 1700, fly: 1200 };
-  const goNeed = (seed, hole) => { const r = mk(seed + 31 + hole * 101); return .45 + r() * .3; };   // ennyi erő kell az adott lyukhoz (a szél miatt változik)
-  const goLand = (p, need) => GO.hole + (p - need) * 500;   // a lövés helye (0. oldal szemszögéből)
+  // ================= FOCI (felülnézet, 600×1000; a 0. oldal lent védi a kapuját, felfelé támad) =================
+  const FO = { L: 20, R: 580, T: 20, B: 980, gL: 205, gR: 395, pr: 26, br: 15, rot: 4.2, acc: 1150, vmax: 440, kick: 95, bmax: 950, damp: .38 };
+  // ================= LÉGHOKI (600×1000; az ütők vízszintesen járnak a saját kapujuk előtt) =================
+  const HO = { L: 20, R: 580, T: 20, B: 980, gL: 185, gR: 415, py: [880, 120], mr: 38, pr: 20, spd: 560, minX: 190, minY: 340, vmax: 980 };
+  const hoW = HO.R - HO.L - 2 * HO.mr;
+  const hoX = u => HO.L + HO.mr + tri(u, 2 * hoW) * hoW;                // „kihajtogatott” helyzetből a valódi (a fal visszafordít)
+  // ================= FLIPPERES KUPA (oldalnézet, 1280×720) =================
+  const KU = { g: 1000, br: 15, cups: [384, 512, 640, 768, 896], cupTop: 498, cupBot: 590, cupHalf: 32, rimR: 6, floor: 690,
+    pivot: [[86, 392], [1194, 392]], len: 165, fr: 11, rest: .55, up: -.5, wUp: 3.6, aim: [.25, .3, .34, .41, .53], wDown: 5, spawnX: [118, 1162], spawnY: 335, wallL: 16, wallR: 1264,
+    ints: [3000, 2500, 2000, 1500, 600], maxBalls: 14 };
+  const kuTip = (side, th) => { const [px, py] = KU.pivot[side], c = Math.cos(th) * KU.len, s = Math.sin(th) * KU.len; return [side ? px - c : px + c, py + s]; };
+  // ================= GOLF (oldalnézet, 1280×720) =================
+  const GO = { g: 900, br: 9, tee: [[92, 343], [1188, 343]], cliffY: 352, cliffW: 180, water: 600, angMax: 75, angPer: 1667, powMin: 16, powMax: 184, powPer: 1400, vk: 5.3, iL: 420, iR: 860 };
+  const goAng = (t, t0) => tri(t - t0, GO.angPer) * GO.angMax;                    // fokban, 0…75 között leng
+  const goPow = (t, t0) => GO.powMin + tri(t - t0, GO.powPer) * (GO.powMax - GO.powMin);
+  // a lyuk helye és a sziget formája a lyuk sorszámából (a telefon is ugyanígy számolja)
+  function goHole(seed, n) {
+    const r = mk(seed + 991 + n * 37), v = r.int(0, 4), hx = Math.round(500 + r() * 280);
+    const top = x => { const k = (x - GO.iL) / (GO.iR - GO.iL);
+      return [530, 560 - 60 * k, 500 + 60 * k, 545 - 70 * Math.sin(k * Math.PI), 495 + 60 * Math.sin(k * Math.PI)][v]; };
+    const hy = top(hx), isl = [[GO.iL, 720], [GO.iL, top(GO.iL)]];
+    for (let x = GO.iL + 20; x < hx - 14; x += 20) isl.push([x, top(x)]);
+    isl.push([hx - 14, top(hx - 14)], [hx - 14, hy + 24], [hx + 14, hy + 24], [hx + 14, top(hx + 14)]);
+    for (let x = Math.ceil((hx + 15) / 20) * 20; x < GO.iR; x += 20) isl.push([x, top(x)]);
+    isl.push([GO.iR, top(GO.iR)], [GO.iR, 720]);
+    const segs = [[0, GO.cliffY, GO.cliffW, GO.cliffY], [GO.cliffW, GO.cliffY, GO.cliffW, 720], [1280 - GO.cliffW, GO.cliffY, 1280, GO.cliffY], [1280 - GO.cliffW, 720, 1280 - GO.cliffW, GO.cliffY]];
+    for (let i = 0; i < isl.length - 1; i++) segs.push([isl[i][0], isl[i][1], isl[i + 1][0], isl[i + 1][1]]);
+    return { v, hx, hy, isl, segs };
+  }
 
   // ============================== BÍRÓ (tablet) ==============================
   class Sim {
     /* opt: { game, seed, startAt, sides:[{id, bot:skill|null}, ...] } */
     constructor(opt) {
-      Object.assign(this, opt); this.r = mk(opt.seed + 77); this.t = opt.startAt; this.score = [0, 0]; this.pc = [0, 0]; this.done = false; this.endAt = opt.startAt + DUR[opt.game];
-      this.botNext = [0, 0]; this.ev = []; this.botAim = [null, null];
-      const g = this.game;
-      if (g === 'hoki') { this.p = { x: 250, y: 380, vx: 0, vy: 0 }; this.lungeAt = [null, null]; this.slow = 0; this.serve(0); }
-      if (g === 'auto') { this.d = 0; this.lane = [0, 1]; this.obs = auObstacles(this.seed); this.gone = []; this.crash = [null, null]; this.pauseUntil = 0; this.lastSw = [0, 0]; }
-      if (g === 'kupa') { this.cups = [-1, -1, -1, -1, -1]; this.ball = [{ st: 'drop', t0: this.startAt }, { st: 'drop', t0: this.startAt + 300 }]; this.flip = [null, null]; this.botAim = [null, null]; }
-      if (g === 'golf') { this.hole = [0, 0]; this.shot = [null, null]; this.ready = [this.startAt, this.startAt]; }
+      Object.assign(this, opt); this.r = mk(opt.seed + 77); this.t = opt.startAt; this.score = [0, 0]; this.pc = [0, 0]; this.done = false;
+      this.endAt = opt.startAt + DUR[opt.game]; this.hold = [false, false]; this.ev = []; this.pause = 0; this.botT = [0, 0]; this.bot = [{}, {}];
+      this['init_' + this.game]();
     }
-    serve(dir) { const a = (this.r() - .5) * 1.2; this.p = { x: 250, y: 380, vx: Math.sin(a) * 120, vy: (dir ? -1 : 1) * 160 }; }
-    // gombnyomás: t = a telefon (szinkronizált) ideje; legfeljebb 0,8 mp-et fogadunk el visszamenőleg
-    press(side, t) {
-      if (this.done) return; const now = this.t; t = clamp(t || now, now - 800, now);
-      if (t < this.startAt) return;
-      this.pc[side]++;
-      const g = this.game;
-      if (g === 'hoki') { const la = this.lungeAt[side]; if (la == null || now - la > 560) this.lungeAt[side] = now; }
-      if (g === 'auto') { if (now >= this.pauseUntil && now - this.lastSw[side] > 120) { this.lane[side] = 1 - this.lane[side]; this.lastSw[side] = now; } }
-      if (g === 'kupa') {
-        const b = this.ball[side], pos = kuBallAt(b, t);
-        this.flip[side] = now;
-        if (pos && pos.st === 'roll') {
-          const land = kuLand(pos.s), x1 = side ? 1000 - land : land, x0 = side ? 1000 - pos.x : pos.x;
-          this.ball[side] = { st: 'fly', t0: now, x0, y0: pos.y, x1, s: pos.s };
-        }
-      }
-      if (g === 'golf') {
-        if (now < this.ready[side] || this.shot[side]?.flying) return;
-        const p = tri(t - this.startAt, GO.per), need = goNeed(this.seed, this.hole[side]), land = goLand(p, need);
-        const inHole = Math.abs(land - GO.hole) <= GO.holeHalf, onIsl = land >= GO.islL && land <= GO.islR;
-        this.shot[side] = { t0: now, p, land, res: inHole ? 'hole' : onIsl ? 'isl' : 'water', flying: true };
+    // gomb le (down = true) vagy fel; t = a telefon (szinkronizált) ideje, legfeljebb 0,6 mp-et fogadunk el visszamenőleg
+    input(side, down, t) {
+      if (this.done) return; const now = this.t; t = clamp(t || now, Math.max(now - 600, this.startAt), now);
+      down = !!down; if (this.hold[side] === down) return;
+      this.hold[side] = down; if (down) this.pc[side]++;
+      const f = this['in_' + this.game]; if (f) f.call(this, side, down, t);
+    }
+    step(now) {
+      if (this.done) return;
+      while (this.t + STEP <= now) {
+        this.t += STEP; const t = this.t;
+        if (t < this.startAt) continue;
+        this.bots(t);
+        this['step_' + this.game](t, STEP / 1000);
+        if (this.score[0] >= WIN || this.score[1] >= WIN || t >= this.endAt) { this.done = true; this.endT = t; break; }
       }
     }
     bots(t) {
       for (let side = 0; side < 2; side++) {
-        const sk = this.sides[side].bot; if (sk == null || t < this.botNext[side]) continue;
-        const g = this.game, r = this.r;
-        if (g === 'hoki') {
-          const m = hkMallet(side, t, this.startAt, null), p = this.p, toward = side ? p.vy < 40 : p.vy > -40;
-          const dy = side ? p.y - m.y : m.y - p.y;
-          if (dy > 30 && dy < 175 && Math.abs(p.x - m.x) < 40 + sk * 25 && toward && r() < .25 + sk * .5) { this.press(side, t); this.botNext[side] = t + 560; }
-          else this.botNext[side] = t + 50;
-        }
-        if (g === 'auto') {
-          const reach = 170 + sk * 220, next = this.obs.find(o => o.d > this.d && !this.gone.includes(o.id) && o.lane === this.lane[side]);
-          if (next && next.d - this.d < reach) { if (r() < .82 + sk * .17) this.press(side, t); else this.botNext[side] = t + 900; }
-          this.botNext[side] = Math.max(this.botNext[side], t + 60);
-        }
-        if (g === 'kupa') {
-          const b = kuBallAt(this.ball[side], t);
-          if (b && b.st === 'roll') {
-            if (this.botAim[side] == null) { const want = [0, 1, 2, 3, 4].filter(i => this.cups[i] !== side); const c = r.pick(want.length ? want : [2]); const cx = side ? 1000 - KU.cupX[c] : KU.cupX[c]; this.botAim[side] = clamp((cx - 290) / 440 + (r() - .5) * (.22 - sk * .18), 0, 1); }
-            if (b.s >= this.botAim[side]) { this.press(side, t); this.botAim[side] = null; }
-          }
-          this.botNext[side] = t + 30;
-        }
-        if (g === 'golf') {
-          if (t >= this.ready[side] && !this.shot[side]?.flying) {
-            const need = goNeed(this.seed, this.hole[side]), aim = this.botAim[side] ?? (this.botAim[side] = need + (r() - .5) * (.16 - sk * .13));
-            if (Math.abs(tri(t - this.startAt, GO.per) - aim) < .02) { this.press(side, t); this.botAim[side] = null; }
-          }
-          this.botNext[side] = t + 20;
-        }
+        const sk = this.sides[side].bot; if (sk == null || t < this.botT[side]) continue;
+        const want = this['bot_' + this.game](side, t, sk, this.bot[side]);
+        if (want != null && want !== this.hold[side]) this.input(side, want, t);
       }
     }
-    step(now) {
-      if (this.done) return;
-      while (this.t < now) {
-        const dt = Math.min(16, now - this.t); this.t += dt; const t = this.t;
-        if (t < this.startAt) continue;
-        this.bots(t); this['step_' + this.game](t, dt / 1000);
-        if (this.score[0] >= WIN || this.score[1] >= WIN || t >= this.endAt) { this.done = true; this.endT = t; break; }
+
+    // ---------------- FOCI ----------------
+    init_foci() { this.fo_reset(); this.pause = this.startAt + 600; }
+    fo_reset() {
+      this.p = [{ x: 220, y: 760, a: 0, vx: 0, vy: 0 }, { x: 380, y: 240, a: Math.PI, vx: 0, vy: 0 }];
+      this.b = { x: 300, y: 500, vx: 0, vy: 0 };
+    }
+    step_foci(t, dt) {
+      if (t < this.pause) return;
+      if (this.resetAt) { if (t >= this.resetAt) { this.resetAt = 0; this.fo_reset(); this.pause = t + 500; } return; }
+      for (let s = 0; s < 2; s++) {
+        const P = this.p[s];
+        if (this.hold[s]) { P.vx += Math.cos(P.a) * FO.acc * dt; P.vy += Math.sin(P.a) * FO.acc * dt; const v = hyp(P.vx, P.vy); if (v > FO.vmax) { P.vx *= FO.vmax / v; P.vy *= FO.vmax / v; } }
+        else { P.vx = P.vy = 0; P.a = wrapA(P.a + (s ? -1 : 1) * FO.rot * dt); }
+        P.x = clamp(P.x + P.vx * dt, FO.L + FO.pr, FO.R - FO.pr); P.y = clamp(P.y + P.vy * dt, FO.T + FO.pr, FO.B - FO.pr);
       }
+      { const [A, B] = this.p, dx = B.x - A.x, dy = B.y - A.y, d = hyp(dx, dy), m = 2 * FO.pr;     // lökdösődés
+        if (d < m && d > 0) { const nx = dx / d, ny = dy / d, k = (m - d) / 2; A.x -= nx * k; A.y -= ny * k; B.x += nx * k; B.y += ny * k; } }
+      const b = this.b;
+      b.x += b.vx * dt; b.y += b.vy * dt; const dmp = Math.max(0, 1 - FO.damp * dt); b.vx *= dmp; b.vy *= dmp;
+      const inGoal = b.x > FO.gL + FO.br && b.x < FO.gR - FO.br;
+      if (b.x < FO.L + FO.br) { b.x = FO.L + FO.br; b.vx = Math.abs(b.vx); }
+      if (b.x > FO.R - FO.br) { b.x = FO.R - FO.br; b.vx = -Math.abs(b.vx); }
+      if (!inGoal) {
+        if (b.y < FO.T + FO.br) { b.y = FO.T + FO.br; b.vy = Math.abs(b.vy); }
+        if (b.y > FO.B - FO.br) { b.y = FO.B - FO.br; b.vy = -Math.abs(b.vy); }
+      }
+      for (let s = 0; s < 2; s++) {
+        const P = this.p[s], dx = b.x - P.x, dy = b.y - P.y, d = hyp(dx, dy), m = FO.pr + FO.br;
+        if (d < m && d > 0) { const nx = dx / d, ny = dy / d; b.x = P.x + nx * m; b.y = P.y + ny * m;
+          bounce(b, nx, ny, .5, P.vx, P.vy); b.vx += nx * FO.kick; b.vy += ny * FO.kick; }
+      }
+      const v = hyp(b.vx, b.vy); if (v > FO.bmax) { b.vx *= FO.bmax / v; b.vy *= FO.bmax / v; }
+      const sc = b.y < FO.T - FO.br * 2 ? 0 : b.y > FO.B + FO.br * 2 ? 1 : -1;      // a 0. oldal a felső kapuba lő
+      if (sc >= 0) { this.score[sc]++; this.ev.push({ t, k: 'goal', side: sc }); this.resetAt = t + 1500; b.vx = b.vy = 0; }
+    }
+    bot_foci(side, t, sk) {
+      this.botT[side] = t + 60 + (1 - sk) * 120;
+      const P = this.p[side], b = this.b, gy = side ? 1040 : -40;
+      const ax = b.x - 300, ay = b.y - gy, al = hyp(ax, ay) || 1;
+      const tx = b.x + ax / al * 34, ty = b.y + ay / al * 34;           // a labda mögé, a támadott kapu felől nézve
+      const diff = Math.abs(wrapA(Math.atan2(ty - P.y, tx - P.x) - P.a)), tol = .2 + (1 - sk) * .35;
+      return this.hold[side] ? diff < tol * 2.2 : diff < tol;
+    }
+
+    // ---------------- LÉGHOKI ----------------
+    init_hoki() {
+      this.pd = [0, 1].map(() => ({ u: hoW / 2 + this.r() * 40, sg: this.r() < .5 ? 1 : -1, last: this.startAt }));
+      this.k = { x: 300, y: 500, vx: 0, vy: 0 }; this.serveAt = this.startAt + 600;
+    }
+    ho_padU(s, t) { const P = this.pd[s]; return P.u + P.sg * HO.spd * (t - P.last) / 1000; }
+    in_hoki(side, down, t) {
+      if (!down) return;
+      const P = this.pd[side]; t = Math.max(t, P.last);
+      P.u = this.ho_padU(side, t); P.last = t; P.sg = -P.sg;               // irányváltás, a lenyomás idejétől
     }
     step_hoki(t, dt) {
-      const p = this.p;
-      p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .998; p.vy *= .998;
-      const sp = Math.hypot(p.vx, p.vy);
-      if (sp < 60) { this.slow += dt; if (this.slow > 1.2) { p.vy += (p.y < 380 ? 1 : -1) * 90; this.slow = 0; } } else this.slow = 0;
-      if (p.x < HK.L + HK.pr) { p.x = HK.L + HK.pr; p.vx = Math.abs(p.vx); } if (p.x > HK.R - HK.pr) { p.x = HK.R - HK.pr; p.vx = -Math.abs(p.vx); }
-      const inGoal = p.x > HK.gL && p.x < HK.gR;
-      if (p.y < HK.T + HK.pr && !inGoal) { p.y = HK.T + HK.pr; p.vy = Math.abs(p.vy); }
-      if (p.y > HK.B - HK.pr && !inGoal) { p.y = HK.B - HK.pr; p.vy = -Math.abs(p.vy); }
-      if (p.y < HK.T - 10) { this.score[0]++; this.ev.push({ t, k: 'goal', side: 0 }); this.serve(1); }
-      if (p.y > HK.B + 10) { this.score[1]++; this.ev.push({ t, k: 'goal', side: 1 }); this.serve(0); }
-      for (let side = 0; side < 2; side++) {
-        const m = hkMallet(side, t, this.startAt, this.lungeAt[side]), m0 = hkMallet(side, t - 16, this.startAt, this.lungeAt[side]);
-        const dx = p.x - m.x, dy = p.y - m.y, dist = Math.hypot(dx, dy), min = HK.pr + HK.mr;
-        if (dist < min && dist > 0) {
-          const nx = dx / dist, ny = dy / dist; p.x = m.x + nx * min; p.y = m.y + ny * min;
-          const mvx = (m.x - m0.x) / .016, mvy = (m.y - m0.y) / .016;
-          const rel = (p.vx - mvx) * nx + (p.vy - mvy) * ny;
-          if (rel < 0) { p.vx -= 1.9 * rel * nx; p.vy -= 1.9 * rel * ny; }
-          p.vx += mvx * .25; p.vy += mvy * .25 + (side ? 90 : -90);
-          const s2 = Math.hypot(p.vx, p.vy); if (s2 > 950) { p.vx *= 950 / s2; p.vy *= 950 / s2; }
-        }
+      const k = this.k;
+      if (this.serveAt) { if (t < this.serveAt) return; this.serveAt = 0; k.x = 300; k.y = 500; k.vx = (this.r() < .5 ? 1 : -1) * 260; k.vy = (this.r() < .5 ? 1 : -1) * 420; }
+      k.x += k.vx * dt; k.y += k.vy * dt;
+      if (k.x < HO.L + HO.pr) { k.x = HO.L + HO.pr; k.vx = Math.abs(k.vx); }
+      if (k.x > HO.R - HO.pr) { k.x = HO.R - HO.pr; k.vx = -Math.abs(k.vx); }
+      const inGoal = k.x > HO.gL + HO.pr && k.x < HO.gR - HO.pr;
+      if (!inGoal) { if (k.y < HO.T + HO.pr) { k.y = HO.T + HO.pr; k.vy = Math.abs(k.vy); } if (k.y > HO.B - HO.pr) { k.y = HO.B - HO.pr; k.vy = -Math.abs(k.vy); } }
+      for (let s = 0; s < 2; s++) {
+        const x = hoX(this.ho_padU(s, t)), x0 = hoX(this.ho_padU(s, t - STEP)), vx = (x - x0) / dt, y = HO.py[s];
+        const dx = k.x - x, dy = k.y - y, d = hyp(dx, dy), m = HO.mr + HO.pr;
+        if (d < m && d > 0) { const nx = dx / d, ny = dy / d; k.x = x + nx * m; k.y = y + ny * m; bounce(k, nx, ny, 1, vx, 0); k.vx += nx * 90; k.vy += ny * 90; }
       }
+      // a korong soha nem lassul le (mint az eredetiben), és nem is gyorsul a végtelenségig
+      if (Math.abs(k.vx) < HO.minX) k.vx = (k.vx < 0 ? -1 : 1) * HO.minX;
+      if (Math.abs(k.vy) < HO.minY) k.vy = (k.vy < 0 ? -1 : 1) * HO.minY;
+      const v = hyp(k.vx, k.vy); if (v > HO.vmax) { k.vx *= HO.vmax / v; k.vy *= HO.vmax / v; }
+      const sc = k.y < HO.T - 30 ? 0 : k.y > HO.B + 30 ? 1 : -1;      // a 0. oldal a felső kapuba lő
+      if (sc >= 0) { this.score[sc]++; this.ev.push({ t, k: 'goal', side: sc }); k.x = 300; k.y = 500; k.vx = k.vy = 0; this.serveAt = t + 900; }
     }
-    step_auto(t, dt) {
-      if (t < this.pauseUntil) return;
-      this.d += AU.speed((t - this.startAt) / 1000) * dt;
-      const hit = [0, 1].map(side => this.obs.find(o => !this.gone.includes(o.id) && o.lane === this.lane[side] && Math.abs(o.d - this.d) < 34));
-      if (hit[0] || hit[1]) {
-        if (hit[0] && !hit[1]) this.score[1]++; if (hit[1] && !hit[0]) this.score[0]++;
-        [0, 1].forEach(s => { if (hit[s]) { this.crash[s] = t; this.gone.push(hit[s].id); } });
-        this.pauseUntil = t + 1300; this.ev.push({ t, k: 'crash' });
-      }
+    bot_hoki(side, t, sk, st) {
+      this.botT[side] = t + 40;
+      if (this.hold[side]) return t - (st.lastRev || 0) > 80 ? false : null;
+      const k = this.k, y = HO.py[side], toward = side ? k.vy < 0 : k.vy > 0;
+      let tx = 300;
+      if (toward && !this.serveAt) { const tt = (y - k.y) / k.vy, w = HO.R - HO.L - 2 * HO.pr; let x = k.x + k.vx * tt; x = HO.L + HO.pr + tri(x - HO.L - HO.pr, 2 * w) * w;
+        if (st.err == null) st.err = (this.r() - .5) * 170 * (1 - sk); tx = x + st.err; }
+      else st.err = null;
+      const u = this.ho_padU(side, t), x = hoX(u), dir = Math.sign(hoX(u + this.pd[side].sg * 8) - x), need = Math.sign(tx - x);
+      if (Math.abs(tx - x) > 25 && dir && need && dir !== need && t - (st.lastRev || 0) > 220 + (1 - sk) * 300) { st.lastRev = t; return true; }
+      return null;
+    }
+
+    // ---------------- FLIPPERES KUPA ----------------
+    init_kupa() {
+      this.cups = [-1, -1, -1, -1, -1]; this.th = [KU.rest, KU.rest]; this.w = [0, 0]; this.balls = []; this.bid = 0;
+      this.nextBall = [this.startAt + 300, this.startAt + 300];
     }
     step_kupa(t, dt) {
-      for (let side = 0; side < 2; side++) {
-        const b = this.ball[side], pos = kuBallAt(b, t);
-        if (b.st === 'fly' && pos.k >= 1) {
-          const lx = side ? 1000 - b.x1 : b.x1; let cup = -1;
-          KU.cupX.forEach((cx, i) => { if (Math.abs(b.x1 - cx) <= KU.cupHalf) cup = i; });
-          if (cup >= 0) { this.cups[cup] = side; this.ev.push({ t, k: 'cup', side, cup }); }
-          this.ball[side] = { st: 'wait', t0: t };
-          this.score = [0, 1].map(s => this.cups.filter(c => c === s).length);
-          if (this.cups.every(c => c === side)) this.score[side] = WIN + 2;   // mind az öt kupa: azonnali győzelem
-          void lx;
-        } else if ((b.st === 'drop' || b.st === 'roll') && pos && pos.st === 'lost' && pos.y > 640) this.ball[side] = { st: 'wait', t0: t };
-        else if (b.st === 'wait' && t - b.t0 > KU.wait) this.ball[side] = { st: 'drop', t0: t };
+      for (let s = 0; s < 2; s++) {      // flipper: nyomva tartva fel, elengedve vissza
+        const tgt = this.hold[s] ? KU.up : KU.rest, rate = this.hold[s] ? KU.wUp : KU.wDown, old = this.th[s];
+        this.th[s] = old + clamp(tgt - old, -rate * dt, rate * dt); this.w[s] = (this.th[s] - old) / dt;
       }
-      this.score = this.cups.every(c => c === 0) ? [WIN + 2, 0] : this.cups.every(c => c === 1) ? [0, WIN + 2] : [0, 1].map(s => this.cups.filter(c => c === s).length);
+      // új labda a két felső sarokból (aki vezet, gyakrabban kap — mint az eredetiben)
+      for (let s = 0; s < 2; s++) if (t >= this.nextBall[s]) {
+        const lead = this.cups.filter(c => c === s).length - this.cups.filter(c => c === 1 - s).length;
+        if (this.balls.length < KU.maxBalls) this.balls.push({ id: ++this.bid, x: KU.spawnX[s], y: KU.spawnY, vx: s ? -40 : 40, vy: 0, c: -1 });
+        this.nextBall[s] = t + KU.ints[clamp(lead, 0, 4)];
+      }
+      const keep = [];
+      for (const b of this.balls) {
+        b.vy += KU.g * dt; b.x += b.vx * dt; b.y += b.vy * dt;
+        if (b.x < KU.wallL + KU.br) { b.x = KU.wallL + KU.br; b.vx = Math.abs(b.vx) * .5; }
+        if (b.x > KU.wallR - KU.br) { b.x = KU.wallR - KU.br; b.vx = -Math.abs(b.vx) * .5; }
+        b.onF = -1;
+        for (let s = 0; s < 2; s++) {
+          const [px, py] = KU.pivot[s], [tx, ty] = kuTip(s, this.th[s]), h = segHit(b.x, b.y, px, py, tx, ty), m = KU.br + KU.fr;
+          if (h.d < m && h.d > 0) {
+            const nx = (b.x - h.qx) / h.d, ny = (b.y - h.qy) / h.d; b.x = h.qx + nx * m; b.y = h.qy + ny * m;
+            const r = h.u * KU.len, w = this.w[s], c = Math.cos(this.th[s]), sn = Math.sin(this.th[s]);
+            bounce(b, nx, ny, Math.abs(w) > .5 ? .35 : .1, s ? r * w * sn : -r * w * sn, r * w * c, .02);   // a flipper adott pontjának sebességével
+            if (Math.abs(w) > .5) b.c = s;                                            // aki ütötte, olyan színű lesz
+            b.onF = s; b.s = h.u;
+          }
+        }
+        for (const cx of KU.cups) for (const ex of [cx - KU.cupHalf, cx + KU.cupHalf]) {   // a kupák pereme
+          const h = segHit(b.x, b.y, ex, KU.cupTop, ex, KU.cupBot), m = KU.br + KU.rimR;
+          if (h.d < m && h.d > 0) { const nx = (b.x - h.qx) / h.d, ny = (b.y - h.qy) / h.d; b.x = h.qx + nx * m; b.y = h.qy + ny * m; bounce(b, nx, ny, .45); }
+        }
+        for (const o of keep) { const dx = b.x - o.x, dy = b.y - o.y, d = hyp(dx, dy), m = 2 * KU.br;      // labdák egymással
+          if (d < m && d > 0) { const nx = dx / d, ny = dy / d, k = (m - d) / 2; b.x += nx * k; b.y += ny * k; o.x -= nx * k; o.y -= ny * k;
+            const rv = (b.vx - o.vx) * nx + (b.vy - o.vy) * ny; if (rv < 0) { const j = -1.8 * rv / 2; b.vx += j * nx; b.vy += j * ny; o.vx -= j * nx; o.vy -= j * ny; } } }
+        let gone = false;
+        KU.cups.forEach((cx, i) => { if (!gone && Math.abs(b.x - cx) < KU.cupHalf - KU.rimR && b.y > KU.cupTop + 18 && b.y < KU.cupBot + 10) {
+          gone = true; if (b.c >= 0 && this.cups[i] !== b.c) { this.cups[i] = b.c; this.ev.push({ t, k: 'cup', side: b.c, cup: i }); } } });
+        if (!gone && b.y < KU.floor && b.x > -40 && b.x < 1320) keep.push(b);
+      }
+      this.balls = keep;
+      const n0 = this.cups.filter(c => c === 0).length, n1 = this.cups.filter(c => c === 1).length;
+      this.score = [n0 === 5 ? WIN : Math.min(n0, WIN - 1), n1 === 5 ? WIN : Math.min(n1, WIN - 1)];   // mind az 5 kupa = győzelem
     }
-    step_golf(t) {
-      for (let side = 0; side < 2; side++) {
-        const sh = this.shot[side];
-        if (sh && sh.flying && t - sh.t0 >= GO.fly) { sh.flying = false; if (sh.res === 'hole') { this.score[side]++; this.hole[side]++; } this.ready[side] = t + 600; this.ev.push({ t, k: sh.res, side }); }
+    bot_kupa(side, t, sk, st) {
+      this.botT[side] = t + 20;
+      if (this.hold[side]) return t - st.at > 200 ? false : null;
+      const b = this.balls.find(x => x.onF === side && x.vy > -50);
+      if (!b) return null;
+      if (st.ball !== b.id) { st.ball = b.id; const want = [0, 1, 2, 3, 4].filter(i => this.cups[i] !== side), c = want.length ? this.r.pick(want) : 2;
+        st.aim = clamp(KU.aim[side ? 4 - c : c] + (this.r() - .5) * (.12 - sk * .1), .15, .98); }
+      if (b.s >= st.aim) { st.at = t; return true; }
+      return null;
+    }
+
+    // ---------------- GOLF ----------------
+    init_golf() { this.hole = 0; this.T = goHole(this.seed, 0); this.gb = [0, 1].map(s => this.go_newBall(s, this.startAt)); }
+    go_newBall(s, t) { return { ph: 'aim', a0: t + 200, x: GO.tee[s][0], y: GO.tee[s][1], vx: 0, vy: 0, lock: 0, p0: 0, still: 0, wait: 0 }; }
+    in_golf(side, down, t) {
+      const B = this.gb[side];
+      if (down && B.ph === 'aim' && t >= B.a0) { B.lock = goAng(t, B.a0); B.p0 = t; B.ph = 'pow'; }
+      else if (!down && B.ph === 'pow') {
+        const p = goPow(t, B.p0), v = p * GO.vk, a = B.lock * Math.PI / 180;
+        B.vx = (side ? -1 : 1) * Math.cos(a) * v; B.vy = -Math.sin(a) * v; B.ph = 'fly'; B.pw = Math.round(p);
       }
     }
+    step_golf(t, dt) {
+      if (this.pause) { if (t < this.pause) return; this.pause = 0; this.hole++; this.T = goHole(this.seed, this.hole); this.gb = [0, 1].map(s => this.go_newBall(s, t)); return; }
+      for (let s = 0; s < 2; s++) {
+        const B = this.gb[s];
+        if (B.ph === 'wait') { if (t >= B.wait) this.gb[s] = this.go_newBall(s, t); continue; }
+        if (B.ph !== 'fly') continue;
+        B.vy += GO.g * dt; B.x += B.vx * dt; B.y += B.vy * dt;
+        for (const g of this.T.segs) { const h = segHit(B.x, B.y, g[0], g[1], g[2], g[3]);
+          if (h.d < GO.br && h.d > 0) { const nx = (B.x - h.qx) / h.d, ny = (B.y - h.qy) / h.d; B.x = h.qx + nx * GO.br; B.y = h.qy + ny * GO.br; bounce(B, nx, ny, .38, 0, 0, .12); } }
+        const T = this.T;
+        if (Math.abs(B.x - T.hx) < 13 && B.y > T.hy + 6 && B.y < T.hy + 30) {   // a lyukban
+          this.score[s]++; this.ev.push({ t, k: 'hole', side: s }); B.ph = 'in'; this.pause = t + 1300; return;
+        }
+        if (B.y > GO.water || B.x < -30 || B.x > 1310) { B.ph = 'wait'; B.wait = t + 700; this.ev.push({ t, k: 'water', side: s }); continue; }
+        if (hyp(B.vx, B.vy) < 22) { B.still += dt; if (B.still > .5) { B.ph = 'wait'; B.wait = t + 400; } } else B.still = 0;
+      }
+    }
+    bot_golf(side, t, sk, st) {
+      this.botT[side] = t + 16;
+      const B = this.gb[side];
+      if (B.ph === 'aim') {
+        const key = this.hole + ':' + B.a0;
+        if (st.key !== key) {
+          st.key = key; st.ang = 40 + this.r() * 12;
+          const a = st.ang * Math.PI / 180, dx = Math.abs(this.T.hx - B.x), dy = this.T.hy - B.y;
+          const v = Math.sqrt(GO.g * dx * dx / (2 * Math.cos(a) ** 2 * (dx * Math.tan(a) + dy)));
+          st.pow = clamp(v / GO.vk * (1 + (this.r() - .5) * (.16 - sk * .13)), GO.powMin + 3, GO.powMax - 3);
+        }
+        if (t >= B.a0 && Math.abs(goAng(t, B.a0) - st.ang) < 1.6) return true;
+        return this.hold[side] ? false : null;
+      }
+      if (B.ph === 'pow') return Math.abs(goPow(t, B.p0) - st.pow) < 2.5 ? false : true;
+      return this.hold[side] ? false : null;
+    }
+
     // a közzétett állás (kicsi, hogy gyakran küldhető legyen)
     snap() {
-      const g = this.game, s = { t: Math.round(this.t), st: this.startAt, end: this.endAt, sc: this.score, pc: this.pc, done: this.done };
-      if (g === 'hoki') Object.assign(s, { p: [Math.round(this.p.x), Math.round(this.p.y), Math.round(this.p.vx), Math.round(this.p.vy)], la: this.lungeAt });
-      if (g === 'auto') Object.assign(s, { d: Math.round(this.d), ln: this.lane, gone: this.gone.slice(-12), cr: this.crash, pu: this.pauseUntil });
-      if (g === 'kupa') Object.assign(s, { cups: this.cups, b: this.ball, fl: this.flip });
-      if (g === 'golf') Object.assign(s, { h: this.hole, sh: this.shot, rd: this.ready });
+      const g = this.game, R = Math.round, s = { t: R(this.t), st: this.startAt, end: this.endAt, sc: this.score, pc: this.pc, done: this.done, hd: this.hold.slice() };
+      if (g === 'foci') Object.assign(s, { p: this.p.flatMap(P => [R(P.x), R(P.y), R(P.a * 100)]), b: [R(this.b.x), R(this.b.y)], bv: R(hyp(this.b.vx, this.b.vy)), rs: this.resetAt || 0 });
+      if (g === 'hoki') Object.assign(s, { k: [R(this.k.x), R(this.k.y)], pd: [0, 1].map(i => [R(this.ho_padU(i, this.t)), this.pd[i].sg]) });
+      if (g === 'kupa') Object.assign(s, { th: this.th.map(x => R(x * 1000)), cups: this.cups.slice(), bl: this.balls.flatMap(b => [b.id, R(b.x), R(b.y), b.c]) });
+      if (g === 'golf') Object.assign(s, { ho: this.hole, gb: this.gb.map(B => ({ ph: B.ph, a0: R(B.a0), lock: R(B.lock * 10) / 10, p0: R(B.p0), x: R(B.x), y: R(B.y) })), pz: R(this.pause || 0) });
+      const e = this.ev[this.ev.length - 1]; if (e) s.ev = { t: R(e.t), k: e.k, side: e.side, cup: e.cup };
       return s;
     }
   }
 
   // ============================== RAJZ (telefon és tablet) ==============================
-  /* draw(cv, game, s, o): s = a legutóbbi állás (snap), o = { now, me (0|1|null néző), seed, names[2], hex[2], prev (előző snap), pending (még be nem ért saját nyomások), myPressAt } */
+  /* draw(cv, game, s, o): s = a legutóbbi állás, o = { now, me (0|1|null néző), seed, names[2], hex[2], prev (előző állás),
+     hold (a néző gombja most lenyomva? csak a telefonon), downAt / upAt (a néző utolsó lenyomása / felengedése), pending (még be nem ért nyomás) } */
   function draw(cv, game, s, o) {
     const [W, H] = SIZE[game], g = cv.getContext('2d'), sc = cv.width / W;
-    g.setTransform(sc, 0, 0, sc, 0, 0); g.clearRect(0, 0, W, H);
+    const reset = () => g.setTransform(sc, 0, 0, sc, 0, 0);
+    reset(); g.clearRect(0, 0, W, H);
     if (!s) { g.fillStyle = '#0b1020'; g.fillRect(0, 0, W, H); return; }
-    const me = o.me ?? 0, t = Math.min(o.now, s.end), flip = me === 1;
-    ({ hoki: drawHoki, auto: drawAuto, kupa: drawKupa, golf: drawGolf })[game](g, s, o, t, flip, W, H);
-    if (o.now < s.st) { g.fillStyle = '#000a'; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.font = `900 ${W / 6}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(Math.ceil((s.st - o.now) / 1000), W / 2, H / 2); }
+    const me = o.me ?? 0, t = Math.min(o.now, s.end);
+    let k = 1; const P = o.prev && o.prev.t < s.t ? o.prev : null;       // simítás: kicsit a múltban rajzolunk
+    if (P) k = clamp((o.now - 120 - P.t) / (s.t - P.t), 0, 1.25);
+    ({ foci: drawFoci, hoki: drawHoki, kupa: drawKupa, golf: drawGolf })[game](g, s, P, k, o, t, me, W, H, reset);
+    reset();
+    if (o.now < s.st) { g.fillStyle = '#000a'; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.font = `900 ${Math.min(W, H) / 3}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(Math.ceil((s.st - o.now) / 1000), W / 2, H / 2); }
+    else if (s.done) { g.fillStyle = '#0009'; g.fillRect(0, H / 2 - 60, W, 120); label(g, 'VÉGE', W / 2, H / 2, '#ffd54f', 70); }
   }
-  const circ = (g, x, y, r, fill, stroke, lw = 4) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fillStyle = fill; g.fill(); if (stroke) { g.lineWidth = lw; g.strokeStyle = stroke; g.stroke(); } };
+  const L = (a, b, k) => a + (b - a) * k;
+  const circ = (g, x, y, r, fill, stroke, lw = 4) => { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = fill; g.fill(); if (stroke) { g.lineWidth = lw; g.strokeStyle = stroke; g.stroke(); } };
+  const label = (g, txt, x, y, col, size = 26) => { g.font = `900 ${size}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 7; g.strokeStyle = '#000b'; g.strokeText(txt, x, y); g.fillStyle = col; g.fillText(txt, x, y); };
+  const nm = (o, side) => side === o.me ? 'TE' : o.names[side];
 
-  function drawHoki(g, s, o, t, flip, W, H) {
-    const Y = y => flip ? H - y : y;
-    g.fillStyle = '#dbeefc'; g.fillRect(0, 0, W, H);
-    g.strokeStyle = '#9cc3e4'; g.lineWidth = 6; g.strokeRect(HK.L, HK.T, HK.R - HK.L, HK.B - HK.T);
-    g.strokeStyle = '#4caf50'; g.lineWidth = 4; g.beginPath(); g.moveTo(HK.L, 380); g.lineTo(HK.R, 380); g.stroke(); g.beginPath(); g.arc(250, 380, 55, 0, 7); g.stroke();
-    // kapuk (a 0. oldalé lent), a saját színükkel
-    [0, 1].forEach(side => { const y = Y(side ? HK.T : HK.B); g.fillStyle = o.hex[side]; g.fillRect(HK.gL, y - 7, HK.gR - HK.gL, 14);
-      g.strokeStyle = o.hex[side] + '88'; g.lineWidth = 4; g.beginPath(); g.arc(250, y, 120, side ^ flip ? 0 : Math.PI, side ^ flip ? Math.PI : 0); g.stroke(); });
-    // korong: a két utolsó állás között simítva
-    let px = s.p[0], py = s.p[1];
-    if (o.prev && o.prev.p && s.t > o.prev.t) { const k = clamp((t - 110 - o.prev.t) / (s.t - o.prev.t), 0, 1.4); px = o.prev.p[0] + (s.p[0] - o.prev.p[0]) * k; py = o.prev.p[1] + (s.p[1] - o.prev.p[1]) * k; }
-    circ(g, px, Y(py), HK.pr, '#111', '#444', 3);
+  // ---- foci ----
+  function drawFoci(g, s, P, k, o, t, me, W, H, reset) {
+    if (me === 1) { g.translate(W, H); g.rotate(Math.PI); }          // a néző mindig lent
+    for (let i = 0; i < 10; i++) { g.fillStyle = i % 2 ? '#2e8b47' : '#339a4f'; g.fillRect(0, i * 100, W, 100); }
+    g.strokeStyle = '#ffffffcc'; g.lineWidth = 5; g.strokeRect(FO.L, FO.T, FO.R - FO.L, FO.B - FO.T);
+    g.beginPath(); g.moveTo(FO.L, 500); g.lineTo(FO.R, 500); g.stroke(); g.beginPath(); g.arc(300, 500, 70, 0, TAU); g.stroke();
+    g.strokeRect(150, FO.T, 300, 120); g.strokeRect(150, FO.B - 120, 300, 120);
+    // kapuk: a lenti a 0. oldalé (ő védi), a fenti az 1.-é; a háló a kapus színében
+    [[FO.B, 0], [FO.T, 1]].forEach(([y, side]) => { const y0 = side ? y - 22 : y; g.fillStyle = '#ffffffdd'; g.fillRect(FO.gL - 8, y0 - 2, FO.gR - FO.gL + 16, 26); g.fillStyle = o.hex[side]; g.fillRect(FO.gL, y0 + 2, FO.gR - FO.gL, 18); });
+    const pos = i => P ? [L(P.p[i * 3], s.p[i * 3], k), L(P.p[i * 3 + 1], s.p[i * 3 + 1], k)] : [s.p[i * 3], s.p[i * 3 + 1]];
+    const ang = i => { const a1 = s.p[i * 3 + 2] / 100; if (!P) return a1; const a0 = P.p[i * 3 + 2] / 100; return a0 + wrapA(a1 - a0) * k; };
+    const bx = P ? L(P.b[0], s.b[0], k) : s.b[0], by = P ? L(P.b[1], s.b[1], k) : s.b[1], big = 1 + clamp((s.bv - 450) / 900, 0, .45);
+    circ(g, bx + 6 * big, by + 8 * big, FO.br, '#0004');
+    [0, 1].forEach(i => { const [x, y] = pos(i), a = ang(i), hold = i === o.me && o.hold != null ? o.hold : s.hd?.[i];
+      g.save(); g.translate(x, y); g.rotate(a);
+      circ(g, 4, 6, FO.pr, '#0005');
+      g.fillStyle = o.hex[i]; g.beginPath(); g.ellipse(0, 0, FO.pr * .8, FO.pr * 1.08, 0, 0, TAU); g.fill(); g.lineWidth = 4; g.strokeStyle = '#000a'; g.stroke();
+      circ(g, 2, 0, FO.pr * .5, '#f2c9a0', '#0006', 3);
+      g.fillStyle = '#fff'; g.beginPath(); g.moveTo(FO.pr + 18, 0); g.lineTo(FO.pr + 3, -11); g.lineTo(FO.pr + 3, 11); g.closePath(); g.fill();   // merre néz
+      if (hold) { g.strokeStyle = '#ffffffaa'; g.lineWidth = 4; for (const d of [-14, 0, 14]) { g.beginPath(); g.moveTo(-FO.pr - 8, d); g.lineTo(-FO.pr - 26, d); g.stroke(); } }
+      g.restore(); });
+    circ(g, bx, by, FO.br * big, '#fff', '#111', 3); circ(g, bx, by, FO.br * big * .42, '#111');
+    reset();
+    if (s.rs && t < s.rs) label(g, 'GÓÓÓL!', 300, 500, '#ffeb3b', 90);
+  }
+
+  // ---- léghoki ----
+  function drawHoki(g, s, P, k, o, t, me, W, H, reset) {
+    if (me === 1) { g.translate(W, H); g.rotate(Math.PI); }
+    g.fillStyle = '#e3f2fd'; g.fillRect(0, 0, W, H);
+    g.strokeStyle = '#90caf9'; g.lineWidth = 8; g.strokeRect(HO.L, HO.T, HO.R - HO.L, HO.B - HO.T);
+    g.strokeStyle = '#ef9a9a'; g.lineWidth = 5; g.beginPath(); g.moveTo(HO.L, 500); g.lineTo(HO.R, 500); g.stroke(); g.beginPath(); g.arc(300, 500, 60, 0, TAU); g.stroke();
+    [[HO.B, 0], [HO.T, 1]].forEach(([y, side]) => { g.fillStyle = o.hex[side]; g.fillRect(HO.gL, y - 9, HO.gR - HO.gL, 18); g.strokeStyle = o.hex[side] + '99'; g.lineWidth = 4; g.beginPath(); g.arc(300, y, 130, side ? 0 : Math.PI, side ? Math.PI : 0); g.stroke(); });
+    // ütők: helyzet + irány az állásból, onnan folyamatosan számolva; a saját irányváltás azonnal látszik
     [0, 1].forEach(side => {
-      let la = s.la?.[side]; if (side === o.me && o.myPressAt && (la == null || o.myPressAt - la > 400)) la = o.myPressAt;   // saját ütés azonnal látszik
-      const m = hkMallet(side, t, s.st, la); circ(g, m.x, Y(m.y), HK.mr, o.hex[side], '#0006', 5); circ(g, m.x, Y(m.y), 11, '#fff6');
+      let [u, sg] = s.pd[side], from = s.t;
+      if (side === o.me && o.pending && o.downAt > s.t) { u += sg * HO.spd * (o.downAt - s.t) / 1000; sg = -sg; from = o.downAt; }
+      const x = hoX(u + sg * HO.spd * Math.max(0, t - from) / 1000), y = HO.py[side];
+      circ(g, x + 3, y + 5, HO.mr, '#0003'); circ(g, x, y, HO.mr, o.hex[side], '#0007', 5); circ(g, x, y, HO.mr * .45, '#ffffff88', '#0004', 3);
     });
+    let kx = s.k[0], ky = s.k[1]; if (P) { kx = L(P.k[0], s.k[0], k); ky = L(P.k[1], s.k[1], k); }
+    circ(g, kx + 3, ky + 5, HO.pr, '#0003'); circ(g, kx, ky, HO.pr, '#212121', '#555', 4);
+    reset();
+    if (s.ev?.k === 'goal' && t - s.ev.t < 900) label(g, 'GÓL!', 300, 500, '#e53935', 90);
   }
 
-  function drawAuto(g, s, o, t, flip, W, H) {
-    const obs = (drawAuto.c && drawAuto.c.seed === o.seed) ? drawAuto.c.o : (drawAuto.c = { seed: o.seed, o: auObstacles(o.seed) }).o;
-    // a megtett út: a legutóbbi állásból az idővel előre számolva
-    const paused = t < s.pu, d = paused ? s.d : s.d + AU.speed((t - s.st) / 1000) * Math.max(0, (t - Math.max(s.t, s.pu || 0)) / 1000);
-    g.fillStyle = '#6f6a5e'; g.fillRect(0, 0, W, H);
-    const roads = flip ? [1, 0] : [0, 1];
-    roads.forEach((side, k) => {
-      const ox = k * 255;
-      g.fillStyle = '#5a5649'; g.fillRect(ox, 0, 245, H); g.fillStyle = '#8b7d4e'; g.fillRect(ox, 0, 10, H); g.fillRect(ox + 235, 0, 10, H);
-      g.fillStyle = '#d8c26a'; for (let y = -40; y < H; y += 60) g.fillRect(ox + 120, ((y + d * .8) % 600 + 600) % 600 - 40, 5, 30);
-      g.font = '54px serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      for (const ob of obs) { const ahead = ob.d - d; if (ahead < -60 || ahead > 700) continue; if ((s.gone || []).includes(ob.id)) continue; g.fillText('📦', ox + AU.laneX[ob.lane], AU.carY - ahead); }
-      let lane = s.ln[side]; if (side === o.me && o.pending % 2) lane = 1 - lane;
-      const crashed = s.cr?.[side] != null && t - s.cr[side] < 1300;
-      g.save(); g.translate(ox + AU.laneX[lane], AU.carY); g.fillStyle = o.hex[side]; g.fillRect(-24, -36, 48, 72); g.fillStyle = '#222'; g.fillRect(-28, -30, 8, 20); g.fillRect(20, -30, 8, 20); g.fillRect(-28, 12, 8, 20); g.fillRect(20, 12, 8, 20);
-      g.fillStyle = '#fff8'; g.fillRect(-16, -26, 32, 16); g.restore();
-      if (crashed) { g.font = '70px serif'; g.fillText('💥', ox + AU.laneX[lane], AU.carY - 30); }
-      g.fillStyle = '#0008'; g.fillRect(ox + 10, 10, 225, 40); g.fillStyle = o.hex[side]; g.font = '800 24px system-ui'; g.fillText(side === o.me ? 'TE' : o.names[side], ox + 122, 31);
-    });
-    g.fillStyle = '#2a2a2a'; g.fillRect(245, 0, 10, H);
-  }
-
-  function drawKupa(g, s, o, t, flip, W, H) {
-    const X = x => flip ? W - x : x;
-    g.fillStyle = o.hex[flip ? 1 : 0] + '55'; g.fillRect(0, 0, W / 2, H); g.fillStyle = o.hex[flip ? 0 : 1] + '55'; g.fillRect(W / 2, 0, W / 2, H);
-    g.fillStyle = '#0b1020'; g.globalAlpha = .55; g.fillRect(0, 0, W, H); g.globalAlpha = 1;
-    // kupák
-    KU.cupX.forEach((cx, i) => { const x = X(cx), own = s.cups[i]; g.fillStyle = own < 0 ? '#f4f4f4' : o.hex[own]; g.beginPath(); g.moveTo(x - 34, KU.cupY); g.lineTo(x + 34, KU.cupY); g.lineTo(x + 26, KU.cupY + 80); g.lineTo(x - 26, KU.cupY + 80); g.closePath(); g.fill(); g.strokeStyle = '#0006'; g.lineWidth = 3; g.stroke(); g.fillStyle = '#fff5'; g.fillRect(x - 32, KU.cupY, 64, 8); });
-    // flipperek és labdák
+  // ---- flipperes kupa ----
+  function drawKupa(g, s, P, k, o, t, me, W, H, reset) {
+    const flip = me === 1; if (flip) { g.translate(W, 0); g.scale(-1, 1); }
+    const n0 = s.cups.filter(c => c === 0).length, n1 = s.cups.filter(c => c === 1).length, mid = 640 + (n0 - n1) * 110;
+    g.fillStyle = o.hex[0] + '55'; g.fillRect(0, 0, mid, H); g.fillStyle = o.hex[1] + '55'; g.fillRect(mid, 0, W - mid, H);   // a határ a kupák szerint tolódik
+    g.fillStyle = '#0b1020'; g.globalAlpha = .45; g.fillRect(0, 0, W, H); g.globalAlpha = 1;
+    g.fillStyle = '#4e342e'; g.fillRect(0, 0, KU.wallL, H); g.fillRect(KU.wallR, 0, W - KU.wallR, H);
+    g.fillStyle = '#6d4c41'; g.fillRect(320, KU.cupBot, 640, 26);
+    KU.cups.forEach((cx, i) => { const own = s.cups[i], x0 = cx - KU.cupHalf, x1 = cx + KU.cupHalf;
+      g.beginPath(); g.moveTo(x0 - 4, KU.cupTop); g.lineTo(x1 + 4, KU.cupTop); g.lineTo(x1 - 4, KU.cupBot); g.lineTo(x0 + 4, KU.cupBot); g.closePath();
+      g.fillStyle = own < 0 ? '#ffffff22' : o.hex[own]; g.fill(); g.lineWidth = 6; g.strokeStyle = own < 0 ? '#ffffffcc' : '#000a'; g.setLineDash(own < 0 ? [12, 8] : []); g.stroke(); g.setLineDash([]);
+      g.fillStyle = '#ffffff55'; g.fillRect(x0, KU.cupTop, 2 * KU.cupHalf, 8);
+      if (s.ev?.k === 'cup' && s.ev.cup === i && t - s.ev.t < 700) { g.strokeStyle = '#fff'; g.lineWidth = 5; g.beginPath(); g.arc(cx, KU.cupTop + 40, 50 + (t - s.ev.t) / 10, 0, TAU); g.stroke(); } });
     [0, 1].forEach(side => {
-      const fl = s.fl?.[side] != null && t - s.fl[side] < 220 || (side === o.me && o.myPressAt && o.now - o.myPressAt < 220);
-      const px = side ? 1000 - KU.pivot[0] : KU.pivot[0], tx = side ? 1000 - KU.tip[0] : KU.tip[0], ty = fl ? KU.tip[1] - 150 : KU.tip[1];
-      g.lineCap = 'round'; g.strokeStyle = '#222'; g.lineWidth = 34; g.beginPath(); g.moveTo(X(px), KU.pivot[1]); g.lineTo(X(tx), ty); g.stroke();
-      g.strokeStyle = o.hex[side]; g.lineWidth = 24; g.stroke(); circ(g, X(px), KU.pivot[1], 9, '#ddd');
-      const b = kuBallAt(s.b?.[side], t); if (!b) return;
-      const bx = side && b.st !== 'fly' ? 1000 - b.x : b.x;
-      circ(g, X(bx), b.y, 15, o.hex[side], '#fff', 3);
+      let th = (P ? L(P.th[side], s.th[side], k) : s.th[side]) / 1000;
+      if (side === o.me && o.hold) th = Math.min(th, Math.max(KU.up, KU.rest - KU.wUp * Math.max(0, o.now - o.downAt) / 1000));   // a saját flipper azonnal felcsap
+      const [px, py] = KU.pivot[side], [tx, ty] = kuTip(side, th);
+      const cx0 = KU.spawnX[side]; g.fillStyle = '#90a4ae'; g.fillRect(cx0 - 22, 0, 44, KU.spawnY - 18); g.fillStyle = '#607d8b'; g.fillRect(cx0 - 28, KU.spawnY - 34, 56, 16);
+      g.fillStyle = '#4e342e'; g.fillRect(side ? KU.wallR - 34 : KU.wallL, py - 20, 34, 40);
+      g.lineCap = 'round'; g.strokeStyle = '#111'; g.lineWidth = 2 * KU.fr + 8; g.beginPath(); g.moveTo(px, py); g.lineTo(tx, ty); g.stroke();
+      g.strokeStyle = o.hex[side]; g.lineWidth = 2 * KU.fr; g.stroke(); circ(g, px, py, 10, '#eee');
     });
-    g.fillStyle = '#fff'; g.font = '800 30px system-ui'; g.textAlign = 'center'; g.fillText('Lőj, amikor a labda a flipper megfelelő pontján gurul!', W / 2, 40);
+    const prev = {}; if (P) for (let i = 0; i < P.bl.length; i += 4) prev[P.bl[i]] = [P.bl[i + 1], P.bl[i + 2]];
+    for (let i = 0; i < s.bl.length; i += 4) { const id = s.bl[i], c = s.bl[i + 3]; let x = s.bl[i + 1], y = s.bl[i + 2];
+      if (prev[id]) { x = L(prev[id][0], x, k); y = L(prev[id][1], y, k); }
+      circ(g, x, y, KU.br, c < 0 ? '#eeeeee' : o.hex[c], c < 0 ? '#9e9e9e' : '#fff', 4); }
+    reset();
+    [0, 1].forEach(side => { const left = (side === 0) !== flip; label(g, `${nm(o, side)}: ${s.cups.filter(c => c === side).length} kupa`, left ? 170 : W - 170, 44, '#fff', 34); });
   }
 
-  function drawGolf(g, s, o, t, flip, W, H) {
-    const X = x => flip ? W - x : x;
-    g.fillStyle = '#1f7fc4'; g.fillRect(0, 0, W, H); g.fillStyle = '#43d6e8'; g.fillRect(0, 340, W, H - 340);
-    g.fillStyle = '#fff'; [[200, 90], [520, 60], [780, 110]].forEach(([x, y]) => { g.fillRect(x, y, 90, 18); g.fillRect(x + 20, y - 14, 50, 16); });
-    // sziget a lyukkal
-    g.fillStyle = '#7a4f2a'; g.fillRect(GO.islL, 290, GO.islR - GO.islL, 120); g.fillStyle = '#3fae3f'; g.beginPath(); g.moveTo(GO.islL, 290); g.lineTo(GO.hole - 40, 270); g.lineTo(GO.hole + 40, 270); g.lineTo(GO.islR, 290); g.fill();
-    g.fillStyle = '#111'; g.fillRect(GO.hole - 12, 268, 24, 6); g.fillStyle = '#ddd'; g.fillRect(GO.hole - 2, 170, 4, 100); g.fillStyle = '#e53935'; g.beginPath(); g.moveTo(GO.hole + 2, 172); g.lineTo(GO.hole + 52, 186); g.lineTo(GO.hole + 2, 200); g.fill();
-    // két szikla, rajta a játékosok
+  // ---- golf ----
+  const golfCache = {};
+  function drawGolf(g, s, P, k, o, t, me, W, H, reset) {
+    const key = o.seed + ':' + s.ho, T = golfCache[key] || (golfCache[key] = goHole(o.seed, s.ho));
+    const flip = me === 1; if (flip) { g.translate(W, 0); g.scale(-1, 1); }
+    const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#4fc3f7'); sky.addColorStop(1, '#b3e5fc'); g.fillStyle = sky; g.fillRect(0, 0, W, H);
+    [[260, 110], [620, 70], [900, 130]].forEach(([x, y]) => { circ(g, x, y, 34, '#fff'); circ(g, x + 40, y + 6, 28, '#fff'); circ(g, x - 36, y + 8, 24, '#fff'); });
+    g.fillStyle = '#1e88e5'; g.fillRect(0, GO.water - 10, W, H); g.fillStyle = '#64b5f6'; g.fillRect(0, GO.water - 10, W, 8);
+    [[0, GO.cliffW], [W - GO.cliffW, W]].forEach(([a, b]) => { g.fillStyle = '#795548'; g.fillRect(a, GO.cliffY, b - a, H); g.fillStyle = '#43a047'; g.fillRect(a, GO.cliffY - 8, b - a, 12); });
+    g.beginPath(); T.isl.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = '#8d6e63'; g.fill();
+    g.strokeStyle = '#43a047'; g.lineWidth = 10; g.beginPath(); T.isl.slice(1, -1).forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke();
+    g.fillStyle = '#111'; g.fillRect(T.hx - 14, T.hy, 28, 24);
+    g.fillStyle = '#eee'; g.fillRect(T.hx + 10, T.hy - 110, 4, 110); g.fillStyle = '#e53935'; g.beginPath(); g.moveTo(T.hx + 14, T.hy - 108); g.lineTo(T.hx + 62, T.hy - 94); g.lineTo(T.hx + 14, T.hy - 80); g.fill();
+    const bars = [];
     [0, 1].forEach(side => {
-      const sx = side ? 1000 - 110 : 0; g.fillStyle = '#7a4f2a'; g.fillRect(X(sx) - (flip ? 110 : 0), 330, 110, 230); g.fillStyle = '#3fae3f'; g.fillRect(X(sx) - (flip ? 110 : 0), 322, 110, 12);
-      const bx = side ? 1000 - GO.ballX : GO.ballX;
-      g.fillStyle = o.hex[side]; g.fillRect(X(bx) + (side ^ flip ? 14 : -34), 240, 20, 80);
-      // erőmérő: az időből számolva, folyamatos
-      const sh = s.sh?.[side], ready = !sh?.flying && t >= (s.rd?.[side] || 0);
-      const need = goNeed(o.seed, s.h[side]), by = 30;
-      const barX = (side ^ flip) ? W - 260 : 30;
-      g.fillStyle = '#222'; g.fillRect(barX - 4, by - 4, 238, 36);
-      const grd = g.createLinearGradient(barX, 0, barX + 230, 0); grd.addColorStop(0, '#fff'); grd.addColorStop(.3, '#ffeb3b'); grd.addColorStop(.5, '#4caf50'); grd.addColorStop(.75, '#ff9800'); grd.addColorStop(1, '#e53935'); g.fillStyle = grd; g.fillRect(barX, by, 230, 28);
-      g.fillStyle = '#0f0'; g.fillRect(barX + need * 230 - 4, by - 8, 8, 44);   // ide kell lőni
-      const pw = ready ? tri(t - s.st, GO.per) : sh?.p ?? 0;
-      g.fillStyle = '#000'; g.beginPath(); const mx = barX + pw * 230; g.moveTo(mx, by + 30); g.lineTo(mx - 10, by + 46); g.lineTo(mx + 10, by + 46); g.fill();
-      g.font = '800 22px system-ui'; g.textAlign = 'center'; g.fillStyle = '#fff'; g.fillText(side === o.me ? 'TE' : o.names[side], barX + 115, by + 72);
-      // labda: repül / áll
-      let lx = bx, ly = GO.ballY;
-      if (sh && sh.flying) { const k = clamp((t - sh.t0) / GO.fly, 0, 1), land = side ? 1000 - sh.land : sh.land; lx = bx + (land - bx) * k; ly = GO.ballY + (sh.res === 'water' ? 60 : sh.res === 'hole' ? -52 : -40) * k - 260 * k * (1 - k); }
-      circ(g, X(lx), ly, 9, '#fff', o.hex[side], 3);
-      if (sh && !sh.flying && t - sh.t0 < GO.fly + 900) { g.font = '900 34px system-ui'; g.fillStyle = sh.res === 'hole' ? '#ffeb3b' : '#fff'; g.fillText(sh.res === 'hole' ? 'LYUK! ⛳' : sh.res === 'water' ? 'Csobb… 💦' : 'A szigeten…', X(side ? 1000 - 250 : 250), 250); }
+      const B = s.gb[side], [tx, ty] = GO.tee[side], dir = side ? -1 : 1, col = o.hex[side];
+      g.fillStyle = col; g.fillRect(tx - dir * 36 - 10, ty - 72, 20, 64); circ(g, tx - dir * 36, ty - 84, 13, '#f2c9a0', '#0006', 3);
+      let ph = B.ph, lock = B.lock, p0 = B.p0;
+      if (side === o.me && o.hold && ph === 'aim' && o.downAt >= B.a0) { ph = 'pow'; lock = goAng(o.downAt, B.a0); p0 = o.downAt; }   // a saját gomb azonnal látszik
+      if (side === o.me && o.hold === false && ph === 'pow' && o.upAt > p0) ph = 'shot';
+      if (ph === 'aim' || ph === 'pow') {
+        const a = (ph === 'aim' ? goAng(Math.max(t, B.a0), B.a0) : lock) * Math.PI / 180, len = 130, ex = tx + dir * Math.cos(a) * len, ey = ty - Math.sin(a) * len;
+        g.strokeStyle = ph === 'aim' ? '#fff' : '#ffeb3b'; g.lineWidth = 9; g.lineCap = 'round'; g.setLineDash(ph === 'aim' ? [14, 10] : []); g.beginPath(); g.moveTo(tx, ty); g.lineTo(ex, ey); g.stroke(); g.setLineDash([]);
+        circ(g, ex, ey, 11, ph === 'aim' ? '#fff' : '#ffeb3b', '#0008', 3);
+        if (ph === 'pow') bars.push([side, (goPow(t, p0) - GO.powMin) / (GO.powMax - GO.powMin)]);
+      }
+      let x = B.x, y = B.y; const pb = P?.gb?.[side]; if (pb && pb.ph === 'fly' && B.ph === 'fly') { x = L(pb.x, B.x, k); y = L(pb.y, B.y, k); }
+      if (ph !== 'in' && ph !== 'wait') circ(g, x, y, GO.br + 2, '#fff', col, 4);
     });
+    reset();
+    for (const [side, pw] of bars) { const left = (side === 0) !== flip, bx0 = left ? 24 : W - 264;      // erőmérő
+      g.fillStyle = '#000a'; g.fillRect(bx0 - 4, 196, 248, 46);
+      const gr = g.createLinearGradient(bx0, 0, bx0 + 240, 0); gr.addColorStop(0, '#66bb6a'); gr.addColorStop(.6, '#ffeb3b'); gr.addColorStop(1, '#e53935'); g.fillStyle = gr; g.fillRect(bx0, 200, 240 * pw, 38); }
+    [0, 1].forEach(side => { const left = (side === 0) !== flip; label(g, nm(o, side), left ? 96 : W - 96, 400, '#fff', 32); });
+    if (s.ev && t - s.ev.t < 1200) { const m = { hole: 'LYUK! ⛳', water: 'Csobban… 💦' }[s.ev.k]; if (m) label(g, (s.ev.side === o.me ? '' : nm(o, s.ev.side) + ': ') + m, W / 2, 250, '#ffeb3b', 48); }
   }
 
-  root.KoronaParbaj = { Sim, draw, SIZE, DUR, WIN };
+  root.KoronaParbaj = { Sim, draw, SIZE, DUR, WIN, goAng, goPow, _KU: KU, _GO: GO, _goHole: goHole };
 })(typeof window !== 'undefined' ? window : globalThis);

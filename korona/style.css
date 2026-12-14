@@ -336,3 +336,38 @@ input:focus{outline:none;border-color:var(--gold)}
 .ostromsvg .castle-hit{animation:pulse .6s 3}
 .whobox{font-size:15px;line-height:1.5}.sidewho{padding:3px 0;border-bottom:1px solid #ffffff14}.sidewho.pvp{background:#f5c54214;border-radius:6px;padding:4px 6px}
 .stage{overflow-y:auto;overflow-x:hidden;min-height:0}
+
+/* --- 2026-12-14 (4. kör): barakk, szabályok a telefonon, rablások --- */
+.rulesbtn{padding:4px 10px;font-size:14px;min-height:0;border-radius:999px;white-space:nowrap}
+.rulesov{position:fixed;inset:0;z-index:50;background:#070b16f2;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.rulesov .rin{max-width:640px;margin:0 auto;padding:14px 12px 40px}
+.rulesov ul,.rulesov ol{padding-left:20px;line-height:1.45;margin:6px 0}
+.introcard .slide{font-size:19px;line-height:1.45;padding-left:22px}
+.barracks{background:linear-gradient(160deg,#2b2412,#1a1a12);border:2px solid #8a6b16;border-radius:var(--r);padding:10px 12px;margin:8px 0}
+.barracks.empty{border-color:var(--green)}
+.barracks .bh{font-family:var(--serif);font-size:20px;color:var(--gold2)}
+.barracks .bnums{display:flex;gap:18px;font-size:22px;margin:4px 0}.barracks .bnums b{font-size:30px;color:var(--gold2)}
+.barracks .bsum{color:var(--muted)}.barracks .bwarn{color:#ffcc80;margin-top:4px}
+.plantabs{display:flex;gap:6px;margin:8px 0}.plantabs button{flex:1;padding:10px 4px;font-size:15px;font-weight:800}
+.plantabs button.sel{background:var(--gold);color:var(--goldink);border-color:var(--gold)}
+.wallhelp ul{padding-left:20px;margin:6px 0;line-height:1.4}
+.examples{background:#0003;border-radius:10px;padding:8px 10px;margin-top:8px}
+.exrow{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-top:1px solid #ffffff14;font-weight:700}
+.letter .exrow{border-color:#0002}
+.robrow{padding:8px 0;border-top:1px solid #ffffff14}.robrow:first-of-type{border-top:none}
+.robtable{width:100%;max-width:1100px;border-collapse:collapse;font-size:24px;margin-top:10px}
+.robtable td{padding:6px 10px;border-top:1px solid #ffffff22;text-align:left;vertical-align:top}
+/* párbaj: nagy pálya, kis gomb (2026-12-14) */
+.duelpad{min-height:0}
+.duelpad .dfield{width:100%}
+.duelpad .padbtn{flex:none;min-height:0;height:15vh;min-height:96px;font-size:44px;margin-top:4px}
+@media (orientation:landscape){
+  .duelpad{flex-direction:row;align-items:stretch;gap:8px}
+  .duelpad .dfield{flex:1;min-width:0}
+  .duelpad .padbtn{width:24vw;height:auto;min-height:0;margin:0;font-size:36px}
+}
+@media (orientation:landscape){ body.induel .topbar{display:none} body.induel .dhint{display:none} body.induel #app{padding-top:4px} }
+body.induel .phone{max-width:none;padding:4px 8px 8px}
+.padbtn small{display:block;font-size:16px;font-weight:700;letter-spacing:0;opacity:.85;margin-top:2px}
+.padbtn.down{transform:translateY(6px);box-shadow:0 4px 0 #0007,inset 0 0 0 4px #fff8;filter:brightness(1.15)}
+.dhud .dtime{font-size:16px;color:var(--muted);font-weight:800}

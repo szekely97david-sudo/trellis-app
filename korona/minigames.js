@@ -10,7 +10,9 @@
   }
   function base(el, title, opt, setup) {
     const f = frame(el, title);
-    let score = Math.max(0, opt.initScore | 0), lockUntil = 0, ended = false, timers = [], lastSent = -1;
+    if (!(opt.durationMs > 0)) opt.durationMs = 60000;
+    if (!(opt.startAt > 0)) opt.startAt = Date.now() + 3000;
+    let lastSentAt = 0, score = Math.max(0, opt.initScore | 0), lockUntil = 0, ended = false, timers = [], lastSent = -1;
     f.scoreEl.textContent = score + ' pont';
     const api = {
       body: f.body,
@@ -22,16 +24,16 @@
     };
     const iv = setInterval(() => {
       const left = (opt.startAt + opt.durationMs - Date.now()) / 1000;
-      if (Date.now() < opt.startAt) { f.tEl.textContent = 'Rajt: ' + Math.ceil((opt.startAt - Date.now()) / 1000); return; }
+      if (Date.now() < opt.startAt) { const k = Math.ceil((opt.startAt - Date.now()) / 1000); f.tEl.textContent = 'Rajt: ' + k; const cd = f.body.querySelector('.cdown'); if (cd) cd.textContent = k; return; }
       f.tEl.textContent = Math.max(0, Math.ceil(left)) + ' mp'; f.tEl.classList.toggle('low', left <= 10);
       // részpontszám a játékvezetőnek (ha a telefon újratölt, nem vész el)
-      if (opt.onProgress && score !== lastSent && Math.floor(left * 10) % 20 === 0) { lastSent = score; opt.onProgress(score); }
-      if (left <= 0 && !ended) { ended = true; clearInterval(iv); timers.forEach(clearTimeout); stop && stop(); f.body.innerHTML = `<h2 class="center">Vége! ${score} pont</h2>`; opt.onEnd(score); }
+      if (opt.onProgress && score !== lastSent && Date.now() - lastSentAt > 1000) { lastSent = score; lastSentAt = Date.now(); opt.onProgress(score); }
+      if (left <= 0 && !ended) { ended = true; clearInterval(iv); timers.forEach(clearTimeout); stop && stop(); f.body.innerHTML = `<h2 class="center">Vége! ${score} pont</h2>`; opt.onEnd(score); setTimeout(() => opt.onEnd(score), 1500); }
     }, 100);
     let stop = null;
     const startFn = () => { stop = setup(api) || null; };
     const wait = Math.max(0, opt.startAt - Date.now());
-    f.body.innerHTML = '<h2 class="center">Készülj…</h2>';
+    f.body.innerHTML = '<h2 class="center">Készülj…</h2><div class="cdown center" style="font-size:110px;font-weight:900;color:var(--gold2)"></div>';
     const st = setTimeout(startFn, wait);
     return () => { ended = true; clearInterval(iv); clearTimeout(st); timers.forEach(clearTimeout); stop && stop(); };
   }

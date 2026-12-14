@@ -8,10 +8,10 @@
     { hex: '#e53935', name: 'Piros', icon: '🦊' }, { hex: '#1e88e5', name: 'Kék', icon: '🐳' },
     { hex: '#43a047', name: 'Zöld', icon: '🐸' }, { hex: '#fdd835', name: 'Sárga', icon: '🐝' },
     { hex: '#b05bd6', name: 'Lila', icon: '🦄' }, { hex: '#fb8c00', name: 'Narancs', icon: '🦁' },
-    { hex: '#b0bec5', name: 'Ezüst', icon: '🦉' }, { hex: '#f06292', name: 'Rózsaszín', icon: '🦩' },
+    { hex: '#00bfa5', name: 'Türkiz', icon: '🦉' }, { hex: '#f06292', name: 'Rózsaszín', icon: '🦩' },
   ];
   const SIDES = ['Észak', 'Kelet', 'Dél', 'Nyugat'];
-  const T = { secret: 30, mgIntro: 16, minigame: 60, mgResult: 6, tax: 35, taxResult: 9, tips: 20, treasuryResult: 9,
+  const T = { secret: 60, mgIntro: 16, minigame: 60, mgResult: 6, tax: 35, taxResult: 9, tips: 20, treasuryResult: 9,
               council: 12, planning: 75, siege: 26, results: 16, vote: 15, voteResult: 7, draw: 9 };
   const MG = {
     szinkaosz:   { name: 'Színkáosz', target: 250, intro: 'Következik a Színkáosz! Érintsd meg a kért színt. Figyelj: néha a felirat jelentése, néha a betű színe a feladat. A végén a gombok is ugrálnak. Hiba esetén pontlevonás.' },
@@ -24,10 +24,10 @@
   const DUELS = {
     hoki:  { name: 'Léghoki', icon: '🏒' },
     kupa:  { name: 'Flipperes kupadobás', icon: '🥤' },
-    auto:  { name: 'Autóverseny', icon: '🏎️' },
+    foci:  { name: 'Foci', icon: '⚽' },
     golf:  { name: 'Golf', icon: '⛳' },
   };
-  const ROUND_PLAN = [{ mg: 'szinkaosz', duel: 'hoki', ev: 'duel' }, { mg: 'szallitmany', duel: 'auto', ev: 'treasury' }, { mg: 'futar', duel: 'kupa', ev: 'duel' }, { mg: 'kovacs', duel: 'golf', ev: 'treasury' }];
+  const ROUND_PLAN = [{ mg: 'szinkaosz', duel: 'hoki', ev: 'duel' }, { mg: 'szallitmany', duel: 'foci', ev: 'treasury' }, { mg: 'futar', duel: 'kupa', ev: 'duel' }, { mg: 'kovacs', duel: 'golf', ev: 'treasury' }];
 
   // ---------- küldetések ----------
   const MISSIONS = [
@@ -302,7 +302,7 @@
           G.brief = true; this.narrate(hasCouncil ? 'secret_letter' : 'secret');
           break; }
         case 'mg_intro': this.narrate('mg_intro', [HELP.PHASE['mg_' + R.mg]]); break;
-        case 'minigame': R.mgSeed = Math.floor(this.r() * 1e9); R.mgStart = now() + 1500; this.G.phaseStart = now(); this.G.deadline = R.mgStart + Math.round(T.minigame * 1000 / this.speed) + 3000; this.narrate('minigame'); break;
+        case 'minigame': R.mgSeed = Math.floor(this.r() * 1e9); R.mgStart = now() + 4500; this.G.phaseStart = now(); this.G.deadline = R.mgStart + Math.round(T.minigame * 1000 / this.speed) + 4000; this.narrate('minigame'); break;
         case 'mg_result': {
           for (const p of this.active()) {
             const raw = R.mgScores[p.id] ?? R.mgPartial[p.id] ?? (p.isBot ? Math.round(MG[R.mg].target * Math.min(1, p.skill + (this.r() - .5) * .2)) : 0);
@@ -442,7 +442,7 @@
       const G = this.G, R = this.R;
       // időtúllépés: negatív lap -> elfogadva (célpont: az élen álló), pozitív -> elutasítva
       for (const [id, o] of Object.entries(R.offers)) {
-        if (!o.decided) o.accept = o.kind !== 'positive';
+        if (!o.decided) o.accept = false;   // aki nem döntött, az nem fogadta el (egyszerű szabály)
         if (o.kind === 'targeted' && !o.target) o.target = this.leaderId(id);
         const c = this.cardDef(o), p = this.P(id);
         if (o.accept && p.gold < c.cost) o.accept = false;
@@ -686,7 +686,6 @@
           const ok = p.hand.filter(id => this.canActivate(id));
           (R.botMission ||= {})[p.id] = ok.length && this.r() < .6 ? this.r.pick(ok) : null;
           if (R.offers[p.id]) { const o = R.offers[p.id]; o.decided = true; o.accept = this.r() < .6; }
-          if (R.offers[p.id]?.kind !== 'targeted') R.prophecy[p.id] = this.r.pick(this.active().filter(q => q.id !== p.id)).id;
         }
         if (phase === 'tips') R.tips[p.id] = [0, 1].map(() => this.r.pick(this.active().filter(q => q.id !== p.id)).id);
         if (['tax', 'tips', 'tips_result', 'planning', 'vote', 'mg_result', 'tax_result', 'treasury_result', 'results', 'siege', 'duel_result'].includes(phase)) R.ready.add(p.id);
@@ -708,11 +707,12 @@
 
     // ---------- nézetek ----------
     // ostrom alatt az ostrom ELŐTTI állapot látszik, hogy az animáció ne lője le a poént
+    phaseKey() { const G = this.G; return G.phase + ':' + G.round + ':' + (G.brief ? 1 : 0); }
     shown(p) { const pre = this.G.phase === 'siege' && this.R?.pre?.[p.id]; return pre ? { ...p, ...pre, walls: pre.walls } : p; }
     publicView() {
       const G = this.G, R = this.R, sp = G.players.map(p => this.shown(p)), rk = E.ranks(sp);
       const v = {
-        phase: G.phase, speed: this.speed, round: G.round, maxRounds: G.maxRounds, bonusAsked: G.bonusAsked, deadline: G.deadline, phaseStart: G.phaseStart, serverNow: now(), narr: G.narr,
+        ph: this.phaseKey(), phase: G.phase, speed: this.speed, round: G.round, maxRounds: G.maxRounds, bonusAsked: G.bonusAsked, deadline: G.deadline, phaseStart: G.phaseStart, serverNow: now(), narr: G.narr,
         players: sp.map(p => ({ id: p.id, name: p.name, color: p.color, isBot: p.isBot, connected: p.connected, hp: p.hp, vp: p.vp, walls: p.walls,
           army: p.a + p.s, tier: R?.tiers && G.phase === 'planning' ? R.tiers[p.id] : E.tier(p, this.cfg), rank: rk[p.id], ready: !!R?.ready?.has(p.id) })),
         ann: G.ann, mg: R?.mg, ev: R?.ev, mgName: R ? MG[R.mg].name : null, help: G.help, brief: G.brief, introStep: G.introStep,
@@ -734,7 +734,12 @@
       if (G.phase === 'vote_result') v.vote = R.voteCount && { ...R.voteCount, yes_: R.voteYes };
       if (G.phase === 'draw' || (G.round === 5)) v.bonusPlan = G.bonusPlan && { mgName: MG[G.bonusPlan.mg].name, ev: G.bonusPlan.ev };
       if (G.phase === 'final') { v.final = G.final; v.awards = G.awards; v.history = G.history; }
-      if (G.phase === 'results') v.robs = R.siege.announcements.filter(a => a.type === 'rob');
+      if (G.phase === 'results') {
+        v.robs = R.siege.announcements.filter(a => a.type === 'rob');
+        // ki rabolt kitől és mennyit (a gépi rablókkal együtt)
+        v.robTable = this.active().map(p => { const rr = R.siege.results[p.id], by = v.robs.filter(a => a.from === p.id).map(a => ({ by: a.by, gold: a.gold }));
+          const hum = by.reduce((x, a) => x + a.gold, 0); return { id: p.id, lost: rr.lootLost || 0, by, ai: Math.max(0, (rr.lootLost || 0) - hum), breached: rr.breached, hpLost: rr.hpLost ?? rr.breached, gain: rr.lootGain || 0 }; });
+      }
       if (G.phase === 'planning') v.mods = { strike: !!R.mods.strike, halfWalls: !!R.mods.halfWalls };
       // ostrom: váranként az összesített létszámok a tábla animációjához (a sereg felállása ekkor már nem titok)
       if (G.phase === 'siege' && R.siege) v.siegeAll = this.active().map(p => {
@@ -747,7 +752,7 @@
     }
     privateView(pid) {
       const G = this.G, R = this.R, p0 = this.P(pid); if (!p0) return null; const p = this.shown(p0);
-      const v = { you: { id: p.id, name: p.name, color: p.color, gold: p.gold, hp: p.hp, walls: p.walls, a: p.a, s: p.s, vp: p.vp, lastIncome: p.lastIncome,
+      const v = { ph: this.phaseKey(), you: { id: p.id, name: p.name, color: p.color, gold: p.gold, hp: p.hp, walls: p.walls, a: p.a, s: p.s, vp: p.vp, lastIncome: p.lastIncome,
         hand: p.hand.map(id => ({ ...MISSION_BY_ID[id], check: undefined, usable: R ? this.canActivate(id) : false })), missionsDone: p.missionsDone.length } };
       if (!R) return v;
       v.priv = R.priv[pid] || {};
@@ -755,8 +760,6 @@
         v.activeMission = R.missionAct[pid] ?? null;
         const o = R.offers[pid];
         if (o) { const c = this.cardDef(o); v.letter = { real: true, kind: o.kind, name: c.name, text: c.text, cost: c.cost, decided: o.decided, accept: o.accept, target: o.target, affordable: p.gold >= c.cost }; }
-        else if (G.round >= this.cfg.scFromRound) v.letter = { real: false, decided: R.decoy[pid] != null, accept: R.decoy[pid] ?? null };
-        if (v.letter && o?.kind !== 'targeted') v.prophecy = R.prophecy[pid] ?? null;
       }
       if (G.phase === 'minigame') v.mgResume = R.mgPartial[pid] || 0, v.mgSeed = R.mgSeed, v.mgStart = R.mgStart, v.mgSubmitted = R.mgScores[pid] != null, v.mgTarget = MG[R.mg].target, v.mgDuration = T.minigame * 1000 / this.speed;
       if (G.phase === 'mg_result') v.mgRaw = R.mgScores[pid];

@@ -74,7 +74,7 @@ const prevSnap = {};
 function duelPaint() {
   requestAnimationFrame(duelPaint);
   if (!sims || gm.G.phase !== 'duel') return;
-  const D = gm.R.duel, nm = id => id === 'lovag' ? 'Lovag' : (P(id)?.name || '?'), hx = id => id === 'lovag' ? '#9e9e9e' : C[P(id)?.color ?? 0].hex;
+  const D = gm.R.duel, nm = id => id === 'lovag' ? 'Lovag' : (P(id)?.name || '?'), hx = id => id === 'lovag' ? '#8d5a2b' : C[P(id)?.color ?? 0].hex;
   sims.forEach((x, pi) => {
     const cv = document.getElementById('dcv' + pi); if (!cv) return;
     const [W, H] = KoronaParbaj.SIZE[D.game], n = sims.length, maxH = innerHeight * (n > 2 ? .36 : .52), w = Math.round(Math.min((cv.parentElement.clientWidth || 200) - 16, maxH * W / H));
@@ -92,7 +92,7 @@ net.onAction((token, action) => {
     const p = gm.byToken(token), D = gm.R?.duel; if (!p || !sims || !D) return;
     p.connected = true; p.lastSeen = Date.now();
     const pi = D.pairs.findIndex(pr => pr.includes(p.id)); if (pi < 0) return;
-    sims[pi].step(Date.now()); sims[pi].press(D.pairs[pi].indexOf(p.id), +action.t || Date.now()); return;
+    sims[pi].step(Date.now()); sims[pi].input(D.pairs[pi].indexOf(p.id), action.down !== false, +action.t || Date.now()); return;
   }
   gm.handle(token, action);
 });
@@ -108,6 +108,9 @@ document.getElementById('btnNext').onclick = () => {
     (sims || []).forEach((x, pi) => { if (!x.reported) { x.done = x.reported = true; host({ type: 'host_duelResult', pi, scores: x.score }); } });
     return;
   }
+  const startsClock = G.brief || G.phase === 'mg_intro';
+  if (startsClock && speaking && !confirm('A narrátor még beszél. Mégis indítod?')) return;
+  if (startsClock && speaking) stopNarr();
   if (TIMED_RUNNING() && !confirm(G.phase === 'minigame' ? 'Leállítod a minijátékot most?' : G.phase === 'treasury' ? 'Bezárod a kincstárat most? Aki bent van, semmit nem kap.' : 'Lezárod a titkos fázist most?')) return;
   host({ type: 'host_next' });
 };
@@ -138,7 +141,7 @@ function pickVoice() { const vs = speechSynthesis.getVoices(); huVoice = vs.find
 if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
 function setVoiceBtn() { document.getElementById('btnVoice').textContent = voiceOn ? '🔊 Hang: BE' : '🔇 Hang: KI'; }
 document.getElementById('btnVoice').onclick = () => { voiceOn = !voiceOn; setVoiceBtn(); if (!voiceOn) stopNarr(); else if (curNarr) playNarr(curNarr); };
-document.getElementById('btnAgain').onclick = () => { unlockAudio(); if (curNarr) playNarr(curNarr); };
+document.getElementById('btnAgain').onclick = () => { unlockAudio(); if (speaking) stopNarr(); else if (curNarr) playNarr(curNarr); };
 // a böngésző csak érintés után enged hangot: az első érintés „feloldja” a lejátszót és a felolvasót
 let unlocked = false;
 function unlockAudio() {
@@ -157,8 +160,9 @@ function stopNarr() {
 function narrUi(text) {
   document.getElementById('help')?.classList.toggle('talking', speaking);
   const cap = document.getElementById('narrCap');
-  if (text != null) cap.textContent = '🗣️ ' + text;
-  cap.classList.toggle('on', speaking && voiceOn);
+  // a felolvasott szöveg nem jelenik meg (eltakarta a szabályokat); csak egy kis jelzés, hogy beszél
+  cap.classList.remove('on');
+  document.getElementById('btnAgain').textContent = speaking ? '🗣️ Beszél… (⏹)' : '🔁 Elmondja újra';
 }
 function sentences(t) { return (t.match(/[^.!?]+[.!?]*["”]?\s*/g) || [t]).map(x => x.trim()).filter(Boolean); }
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -277,7 +281,7 @@ function render() {
         <button class="primary" ${v.players.length < 2 ? 'disabled' : ''} onclick="host({type:'host_start'})">▶ Játék indítása (${v.players.length}/8)</button></div>`; break;
     case 'intro': { const sl = KoronaHelp.INTRO[G.introStep] || KoronaHelp.INTRO[0];
       h = `<div class="emoji">${sl.icon}</div><h1>${esc(sl.title)}</h1><ul class="slide">${sl.bullets.map(b => `<li>${esc(b)}</li>`).join('')}</ul><p class="muted small">Szabályok ${G.introStep + 1} / ${KoronaHelp.INTRO.length}</p>`; break; }
-    case 'secret': h = `<div class="emoji">🤫</div><h1>Titkos fázis</h1><p>Takarjátok el a telefonotokat!</p><p class="muted">Küldetéskártyák${G.round >= 2 ? ' és titkos levelek — mindenki kap levelet' : ''}.</p>`; break;
+    case 'secret': h = `<div class="emoji">🤫</div><h1>Titkos fázis</h1><p>Takarjátok el a telefonotokat!</p><p class="muted">Küldetéskártyák${G.round >= 2 ? '. Néhányan az Árnyéktanácstól is kapnak egy ajánlatot — csak ők látják.' : ''}</p>`; break;
     case 'mg_intro': h = `<div class="emoji">🎮</div><h1>${esc(v.mgName)}</h1><p>${esc(Korona.MG[v.mg].intro)}</p>`; break;
     case 'minigame': h = `<div class="emoji">🎮</div><h1>${esc(v.mgName)}</h1><h2>Rajt! Mindenki a telefonját nézze!</h2>`; break;
     case 'mg_result': { const sc = gm.R.mgScores || {}, rows = G.players.slice().sort((a, b) => (sc[b.id] || 0) - (sc[a.id] || 0));
@@ -318,7 +322,9 @@ ${v.phase === 'treasury_result' ? tipBox(v) : ''}`; break; }
         <p class="muted small">🟡 íjász · 🔷 páncélos · színes karika: egy játékos serege · fekete karika: gépi sereg</p>`; break; }
     case 'results': {
       const cls = l => /tört be|rabolt|vittek el/.test(l) ? 'bad' : /megvédte|teljesített/.test(l) ? 'good' : 'info';
-      h = `<h1 class="res">📜 ${G.round === 5 ? 'A ráadáskör' : 'A ' + G.round + '. kör'} eredménye</h1><ul class="ann ${v.ann.length > 5 ? 'many' : ''}">${v.ann.map((l, i) => `<li class="${cls(l)}" style="animation-delay:${i * 1.2}s">${esc(l)}</li>`).join('')}</ul>`; break; }
+      const rows = (v.robTable || []).filter(r => r.lost > 0);
+      const robT = `<h2 style="margin:14px 0 4px">💰 Ki rabolt kitől?</h2>${rows.length ? `<table class="robtable">${rows.map(r => `<tr><td>${pname(r.id)}<br><span class="red">−${r.lost} arany</span></td><td>${r.by.map(b => `${pname(b.by)} elvitt <b class="gold">${b.gold}</b>`).join('<br>')}${r.ai ? `${r.by.length ? '<br>' : ''}🤖 gépi rablók: <b>${r.ai}</b>` : ''}</td></tr>`).join('')}</table>` : '<p>Ebben a körben senkit nem raboltak ki.</p>'}`;
+      h = `<h1 class="res">📜 ${G.round === 5 ? 'A ráadáskör' : 'A ' + G.round + '. kör'} eredménye</h1><ul class="ann ${v.ann.length > 5 ? 'many' : ''}">${v.ann.filter(l => !/tört be/.test(l)).map((l, i) => `<li class="${cls(l)}" style="animation-delay:${i * 1.2}s">${esc(l)}</li>`).join('')}${v.robTable.filter(r => r.breached > 0).map(r => `<li class="bad">${pname(r.id)}: ${r.breached} ellenség tört be (−${r.hpLost} ❤️)</li>`).join('')}</ul>${robT}`; break; }
     case 'vote': h = `<div class="emoji">🎲</div><h1>Játsszunk még egy kört?</h1><p>Szavazzatok a telefonotokon! Legalább ${Math.floor(v.players.length / 2) + 1} igen kell.</p>`; break;
     case 'vote_result': h = `<div class="emoji pop">${v.vote.yes_ ? '🎉' : '🏁'}</div><h1>${v.vote.yes_ ? 'Jön a ráadáskör!' : 'Nincs ráadáskör'}</h1><h2>${v.vote.yes} igen (kellett: ${v.vote.need})</h2>`; break;
     case 'draw': h = `<div class="emoji pop">🎲</div><h1>Sorsolás</h1><h2>🎮 Minijáték: ${esc(v.bonusPlan.mgName)}</h2><h2>${v.bonusPlan.ev === 'tax' ? '👑 Esemény: Királyi adó' : '💰 Esemény: Királyi kincstár'}</h2>`; break;
