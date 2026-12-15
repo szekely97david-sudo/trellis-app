@@ -76,7 +76,7 @@
     }
     // gomb le (down = true) vagy fel; t = a telefon (szinkronizált) ideje, legfeljebb 0,6 mp-et fogadunk el visszamenőleg
     input(side, down, t) {
-      if (this.done) return; const now = this.t; t = clamp(t || now, Math.max(now - 600, this.startAt), now);
+      if (this.done) return; const now = this.t; t = clamp(t || now, Math.max(now - 600, this.startAt), now + STEP);
       down = !!down; if (this.hold[side] === down) return;
       this.hold[side] = down; if (down) this.pc[side]++;
       const f = this['in_' + this.game]; if (f) f.call(this, side, down, t);
@@ -292,6 +292,19 @@
       return this.hold[side] ? false : null;
     }
 
+    // a teljes, visszatölthető állapot szövegként (visszatekeréshez és a bíró igazításához)
+    save() {
+      const o = { rs: this.r.getState() };
+      for (const k of SKEYS) if (this[k] !== undefined) o[k] = this[k];
+      o.ev = this.ev.slice(-3);
+      return JSON.stringify(o);
+    }
+    load(str) {
+      const o = JSON.parse(str);
+      for (const k of SKEYS) this[k] = o[k];
+      this.r.setState(o.rs);
+      if (this.game === 'golf') this.T = goHole(this.seed, this.hole);
+    }
     // a közzétett állás (kicsi, hogy gyakran küldhető legyen)
     snap() {
       const g = this.game, R = Math.round, s = { t: R(this.t), st: this.startAt, end: this.endAt, sc: this.score, pc: this.pc, done: this.done, hd: this.hold.slice() };
@@ -302,6 +315,85 @@
       const e = this.ev[this.ev.length - 1]; if (e) s.ev = { t: R(e.t), k: e.k, side: e.side, cup: e.cup };
       return s;
     }
+  }
+
+  const SKEYS = ['t', 'score', 'pc', 'done', 'endT', 'hold', 'ev', 'pause', 'botT', 'bot', 'resetAt',
+    'p', 'b', 'pd', 'k', 'serveAt', 'cups', 'th', 'w', 'balls', 'bid', 'nextBall', 'hole', 'gb'];
+
+  /* ============================== MECCS (visszatekeréssel) ==============================
+     Mindkét telefon és a tablet is ugyanazt a meccset számolja, ugyanabból a kezdésből és ugyanazokból a gombnyomásokból
+     (a fizika determinisztikus). A saját nyomás azonnal hat; az ellenfélé később ér be — ilyenkor a meccs visszateker a
+     nyomás előtti állapotra, és gyorsan újraszámolja a jelent (mint az online verekedős játékokban).
+     Gombnyomás-lista oldalanként: ev[side][i] = [idő (ms, a tablet órája szerint), 1 = le / 0 = fel]; mindig a sorszám dönt,
+     ezért mindegy, melyik úton (közvetlenül, szerveren, tableten át) és hányszor érkezik.
+     c[side] = eddig az időpontig az oldal minden nyomását ismerjük (a bíró csak az ilyen, „lezárt” múltat teszi közzé). */
+  const HIST = 260;
+  class Match {
+    constructor(opt) {
+      this.sim = new Sim(opt); this.ev = [[], []]; this.n = [0, 0]; this.ap = [0, 0]; this.c = [0, 0];
+      this.hist = [{ t: this.sim.t, s: this.sim.save(), ap: [0, 0] }]; this.rewinds = 0; this.fixes = 0;
+      this.arch = [this.hist[0]];   // másodpercenként egy állapot a meccs elejéig (újratöltés után is visszatekerhető)
+    }
+    // nyomások beolvasása: base = az első elem sorszáma
+    merge(side, base, list) {
+      const E = this.ev[side]; if (!Array.isArray(list)) return;
+      list.forEach((x, i) => { const idx = base + i; if (!E[idx] && Array.isArray(x)) E[idx] = [+x[0], x[1] ? 1 : 0]; });
+      const old = this.n[side]; let n = old; while (n < E.length && E[n]) n++;
+      if (n === old) return;
+      this.n[side] = n; let minT = Infinity;
+      for (let i = old; i < n; i++) minT = Math.min(minT, E[i][0]);
+      if (minT <= this.sim.t) this.rewind(minT);
+    }
+    recv(side, m) { if (!m) return; this.merge(side, m.b | 0, m.e); if (m.c) this.c[side] = Math.max(this.c[side], +m.c || 0); }
+    // vissza a t előtti utolsó mentett állapotra
+    rewind(t) {
+      let i = this.hist.length - 1; while (i > 0 && this.hist[i].t >= t) i--;
+      let h = this.hist[i];
+      if (h.t >= t) {      // a friss mentések nem érnek el odáig: a másodperces mentésekből
+        let j = this.arch.length - 1; while (j > 0 && this.arch[j].t >= t) j--;
+        h = this.arch[j]; this.hist = [h]; i = 0;
+      }
+      this.arch = this.arch.filter(x => x.t <= h.t);
+      this.sim.load(h.s); this.ap = h.ap.slice(); this.hist.length = i + 1; this.rewinds++;
+    }
+    // előre a megadott időpontig, képkockánként (a nyomásokat mindig ugyanabban a sorrendben alkalmazva)
+    advance(now) {
+      const S = this.sim;
+      while (!S.done && S.t + STEP <= now) {
+        const nt = S.t + STEP;
+        for (let s = 0; s < 2; s++) { const E = this.ev[s]; while (this.ap[s] < this.n[s] && E[this.ap[s]][0] <= nt) { const x = E[this.ap[s]++]; S.input(s, !!x[1], x[0]); } }
+        S.step(nt);
+        const h = { t: S.t, s: S.save(), ap: this.ap.slice() };
+        this.hist.push(h); if (this.hist.length > HIST) this.hist.shift();
+        if (Math.round((S.t - S.startAt) / STEP) % 60 === 0) this.arch.push(h);
+      }
+    }
+    // a bíró: a lezárt múlt utolsó állapota + a legutóbbi nyomások (a telefonok ebből igazodnak)
+    keyframe() {
+      const lim = Math.min(this.c[0], this.c[1]); let h = null;
+      for (let i = this.hist.length - 1; i >= 0; i--) if (this.hist[i].t < lim) { h = this.hist[i]; break; }
+      const e = [0, 1].map(s => { const b = Math.max(0, this.n[s] - 16); return [b, this.ev[s].slice(b, this.n[s])]; });
+      return h ? { t: h.t, s: h.s, ap: h.ap, e } : { e };
+    }
+    // telefon: a bíró állapota; ha nálunk ugyanakkor más volt, átvesszük, és onnan újraszámolunk
+    applyKey(kf, now) {
+      if (!kf) return;
+      if (kf.e) kf.e.forEach((x, s) => x && this.merge(s, x[0] | 0, x[1]));
+      if (!kf.s || !kf.ap || kf.t > this.sim.t + .5) return;
+      const gap = kf.ap.some((a, s) => a > this.n[s]);
+      const h = this.hist.find(x => Math.abs(x.t - kf.t) < .5);
+      if (h && h.s === kf.s && !gap) return;
+      if (gap) kf.ap.forEach((a, s) => {          // hiányzó régi nyomások (újratöltés után): a bíró állása már tartalmazza őket
+        const E = this.ev[s]; for (let i = 0; i < a; i++) if (!E[i]) E[i] = [kf.t - 1, 0];
+        let n = this.n[s]; while (n < E.length && E[n]) n++; this.n[s] = n; });
+      this.sim.load(kf.s); this.ap = kf.ap.slice();
+      const e = { t: this.sim.t, s: kf.s, ap: kf.ap.slice() };
+      this.hist = gap ? [e] : this.hist.filter(x => x.t < kf.t - .5).concat([e]);
+      this.arch = this.arch.filter(x => x.t < kf.t - .5); if (gap) this.arch = [e];
+      this.fixes++; this.advance(now);
+    }
+    // a bíró szerint vége: a meccs véget ért, és a vége előtti minden nyomást ismerünk (vagy már 4 mp-e vége)
+    final(now) { const S = this.sim; return S.done && (S.endT < Math.min(this.c[0], this.c[1]) || now - S.endT > 4000); }
   }
 
   // ============================== RAJZ (telefon és tablet) ==============================
@@ -458,5 +550,5 @@
     if (s.ev && t - s.ev.t < 1200) { const m = { hole: 'LYUK! ⛳', water: 'Csobban… 💦' }[s.ev.k]; if (m) label(g, (s.ev.side === o.me ? '' : nm(o, s.ev.side) + ': ') + m, W / 2, 250, '#ffeb3b', 48); }
   }
 
-  root.KoronaParbaj = { Sim, draw, SIZE, DUR, WIN, goAng, goPow, _KU: KU, _GO: GO, _goHole: goHole };
+  root.KoronaParbaj = { Sim, Match, STEP, draw, SIZE, DUR, WIN, goAng, goPow, _KU: KU, _GO: GO, _goHole: goHole };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,8 +1,9 @@
 <!DOCTYPE html>
 <html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>A Korona Ára — Tábla</title><link rel="stylesheet" href="style.css?v=20261214f"><link rel="manifest" href="tablo.webmanifest"><link rel="apple-touch-icon" href="ikon-192.png">
+<title>A Korona Ára — Tábla</title><link rel="stylesheet" href="style.css?v=20261215a"><link rel="manifest" href="tablo.webmanifest"><link rel="apple-touch-icon" href="ikon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0c121b"></head>
-<body>
+<body class="tablopage">
+<div class="rotatehint"><div style="font-size:90px">🔄</div>Fordítsd el a tabletet fekvő helyzetbe.</div>
 <div class="tablo">
   <div class="thead">
     <span class="logo">👑 A Korona Ára</span>
@@ -16,6 +17,7 @@
     <div class="helpbox" id="help"></div>
     <div class="hostbar">
       <button id="btnNew" class="ghost small">🗑 Új játék</button>
+      <button id="btnNet" class="ghost small" title="Kapcsolatpróba">📶</button>
       <button id="btnVoice" class="ghost">🔊 Hang: BE</button>
       <button id="btnAgain" class="ghost">🔁 Elmondja újra</button>
       <button id="btnFull" class="ghost" title="Teljes képernyő">⛶ Teljes képernyő</button>
@@ -25,7 +27,7 @@
   </div>
   <div class="board" id="board"></div>
 </div>
-<script src="engine.js?v=20261214f"></script><script src="help.js?v=20261214f"></script><script src="game.js?v=20261214f"></script><script src="firebase-config.js?v=20261214f"></script><script src="net.js?v=20261214f"></script><script src="qr.js?v=20261214f"></script><script src="parbaj.js?v=20261214f"></script><script src="ostrom.js?v=20261214f"></script>
+<script src="engine.js?v=20261215a"></script><script src="abrak.js?v=20261215a"></script><script src="help.js?v=20261215a"></script><script src="game.js?v=20261215a"></script><script src="firebase-config.js?v=20261215a"></script><script src="net.js?v=20261215a"></script><script src="qr.js?v=20261215a"></script><script src="parbaj.js?v=20261215a"></script><script src="kozvetlen.js?v=20261215a"></script><script src="ostrom.js?v=20261215a"></script>
 <script>
 'use strict';
 const qs = new URLSearchParams(location.search);
@@ -39,13 +41,15 @@ const net = KoronaNet.open(room, 'host');
 const C = Korona.COLORS, SIDES = Korona.SIDES, SHORT = ['É', 'K', 'D', 'Ny'];
 // mentett játék folytatása (a tablet frissítése után)
 let gm = null;
+let ctest = null, directOn = (() => { try { return localStorage.getItem('korona-direct') !== '0'; } catch (e) { return true; } })();   // kapcsolatpróba, közvetlen kapcsolat (lent)
 try { const s = localStorage.getItem(SAVE); if (s) gm = Korona.GameMaster.restore(s, { onChange: publish }); } catch (e) { console.warn('Mentés nem tölthető', e); }
 const fresh = !gm;
 if (!gm) gm = new Korona.GameMaster({ speed, seed: qs.get('seed') ? +qs.get('seed') : undefined, onChange: publish });
 let saveT = null;
 function publish() {
-  const pub = gm.publicView(), priv = {}; pub.srvOff = net.serverOffset();
-  if (sims) pub.duelLive = sims.map(x => x.snap());
+  const pub = gm.publicView(), priv = {}; pub.srvOff = net.serverOffset(); pub.direct = directOn;
+  if (ctest) pub.ctest = { id: ctest.id, pairs: ctest.pairs };
+  if (sims && net.liveBad) pub.duelLive = duelLiveObj();
   gm.G.players.forEach(p => { if (!p.isBot) priv[p.token] = gm.privateView(p.id); });
   net.publish(pub, priv); render();
   clearTimeout(saveT); saveT = setTimeout(() => { const s = gm.save(); try { localStorage.setItem(SAVE, s); } catch (e) {} net.saveGame(s); }, 300);
@@ -53,24 +57,33 @@ function publish() {
 // új tablet / törölt böngésző: ha a szerveren van mentett játék ebben a szobában, onnan folytatjuk
 if (fresh) net.loadGame().then(s => { if (s && !gm.G.players.length) { localStorage.setItem(SAVE, s); location.reload(); } }).catch(() => {});
 // ---------- párbaj: a tablet a bíró ----------
-// Minden pár egyszerre játszik a saját telefonján; itt fut a fizika és a pontozás, innen megy ki az állás.
-let sims = null, simsKey = null;
+// Minden pár egyszerre játszik a saját telefonján. A két telefon maga számolja a meccset (KoronaParbaj.Match), és egymásnak
+// küldi a gombnyomásokat; a tablet ugyanígy számol, a nyomásokat a szerverről olvassa. A tablet a bíró: ő jelenti a véget,
+// és 200 ms-onként közzéteszi a „lezárt múlt” állását + a legutóbbi nyomásokat (live) — ebből igazodik minden telefon.
+let sims = null, simsKey = null, inpOff = [];
 function duelSync() {
   const D = gm.R?.duel, on = gm.G.phase === 'duel' && D && D.running && D.startAt;
-  if (!on) { if (sims && gm.G.phase !== 'duel') { sims = null; simsKey = null; } return; }
+  if (!on) { if (sims && gm.G.phase !== 'duel') { sims = null; simsKey = null; inpOff.forEach(f => f()); inpOff = []; } return; }
   const key = gm.G.round + '|' + D.startAt;
   if (simsKey !== key) {
-    simsKey = key;
-    sims = D.pairs.map((pr, pi) => new KoronaParbaj.Sim({ game: D.game, seed: D.seed + pi * 7919, startAt: D.startAt,
-      sides: pr.map(id => ({ id, bot: id === 'lovag' ? .45 : (P(id)?.isBot ? P(id).skill : null) })) }));
-    sims.forEach((x, pi) => { if (D.finished[pi]) x.done = x.reported = true; });
+    simsKey = key; inpOff.forEach(f => f()); inpOff = [];
+    const bots = gm.duelBots();
+    sims = D.pairs.map((pr, pi) => { const m = new KoronaParbaj.Match({ game: D.game, seed: D.seed + pi * 7919, startAt: D.startAt, sides: pr.map((id, s) => ({ id, bot: bots[pi][s] })) });
+      pr.forEach((id, s) => { if (bots[pi][s] != null) m.c[s] = Infinity; }); return m; });
+    sims.forEach((x, pi) => { if (D.finished[pi]) x.reported = true; });
+    D.pairs.forEach((pr, pi) => pr.forEach((id, s) => { const p = P(id); if (p && !p.isBot && net.onInp) inpOff.push(net.onInp(p.token, str => duelMsg(pi, s, str))); }));
   }
   const t = Date.now();
-  sims.forEach((x, pi) => { x.step(t); if (x.done && !x.reported) { x.reported = true; host({ type: 'host_duelResult', pi, scores: x.score }); } });
+  sims.forEach((x, pi) => { x.advance(t); if (!x.reported && x.final(t)) { x.reported = true; host({ type: 'host_duelResult', pi, scores: x.sim.score.slice() }); } });
 }
+function duelMsg(pi, s, str) {
+  let m; try { m = typeof str === 'string' ? JSON.parse(str) : str; } catch (e) { return; }
+  if (!sims || !m || m.k !== simsKey + '|' + pi) return;
+  sims[pi].recv(s, m);
+}
+const duelLiveObj = () => ({ k: simsKey, m: sims.map(x => x.keyframe()) });
 setInterval(duelSync, 16);
 // a tableten kicsiben minden pár meccse látszik
-const prevSnap = {};
 function duelPaint() {
   requestAnimationFrame(duelPaint);
   if (!sims || gm.G.phase !== 'duel') return;
@@ -84,25 +97,27 @@ function duelPaint() {
     const top = (grid ? grid.getBoundingClientRect().top - st.getBoundingClientRect().top : 90) + 24, maxH = Math.max(80, (st.clientHeight - top) / rows - over - 12);
     const w = Math.round(Math.min((cv.parentElement.clientWidth || 200) - 16, maxH * W / H));
     if (w > 0 && cv.width !== w) { cv.width = w; cv.height = Math.round(w * H / W); cv.style.width = w + 'px'; }
-    const sn = x.snap(); KoronaParbaj.draw(cv, D.game, sn, { now: Date.now(), me: null, seed: D.seed + pi * 7919, names: D.pairs[pi].map(nm), hex: D.pairs[pi].map(hx), prev: null, pending: 0 });
-    const sc = document.getElementById('dsc' + pi); if (sc) sc.textContent = Math.min(sn.sc[0], 5) + ' : ' + Math.min(sn.sc[1], 5);
-    const rs = document.getElementById('dres' + pi); if (rs) rs.textContent = x.done ? '🏁 Vége' : '';
+    const sn = x.sim.snap(); x.vis = x.vis || {};
+    KoronaParbaj.draw(cv, D.game, sn, { now: Date.now(), me: null, seed: D.seed + pi * 7919, names: D.pairs[pi].map(nm), hex: D.pairs[pi].map(hx), prev: null, pending: 0, vis: x.vis });
+    const sc = document.getElementById('dsc' + pi), txt = Math.min(sn.sc[0], 5) + ' : ' + Math.min(sn.sc[1], 5); if (sc && sc.textContent !== txt) sc.textContent = txt;
+    const rs = document.getElementById('dres' + pi), rt = x.sim.done ? '🏁 Vége' : ''; if (rs && rs.textContent !== rt) rs.textContent = rt;
   });
 }
 requestAnimationFrame(duelPaint);
-// párbaj közben: a kicsi gyors állás 50 ms-onként a külön „live” ágon; a teljes állás csak mp-enként (pontszám, tartalék a régi szabályhoz)
+// párbaj közben a bíró állása 200 ms-onként a külön „live” ágon; a teljes állás csak mp-enként (pontszám, tartalék a régi szabályhoz)
 const duelOn = () => sims && gm.G.phase === 'duel' && gm.R?.duel?.running;
-setInterval(() => { if (duelOn() && net.publishLive) net.publishLive(JSON.stringify({ k: simsKey, s: sims.map(x => x.snap()) })); }, 50);
-let lastFull = 0;   // ha a szerver még nem engedi a live ágat (régi szabály), marad a régi, 120 ms-os teljes közzététel
-setInterval(() => { if (duelOn() && (net.liveBad || !net.publishLive || Date.now() - lastFull > 1000)) { lastFull = Date.now(); publish(); } }, 120);
+setInterval(() => { if (duelOn() && net.publishLive && !net.liveBad) net.publishLive(JSON.stringify(duelLiveObj())); }, 200);
+let lastFull = 0;   // ha a szerver még nem engedi a live ágat (régi szabály), a bíró állása a teljes közzétételben megy
+setInterval(() => { if (duelOn() && (net.liveBad || !net.publishLive || Date.now() - lastFull > 1000)) { lastFull = Date.now(); publish(); } }, 200);
 net.onAction((token, action) => {
   if (token === 'host') return;
-  if (action.type === 'duelPress') {   // a gombnyomás közvetlenül a bíróhoz megy
+  if (action.type === 'duelEv') {   // párbaj-nyomások a tableten át (ha a szerver szabálya még nem engedi a telefonok közti inp ágat)
     const p = gm.byToken(token), D = gm.R?.duel; if (!p || !sims || !D) return;
     p.connected = true; p.lastSeen = Date.now();
     const pi = D.pairs.findIndex(pr => pr.includes(p.id)); if (pi < 0) return;
-    sims[pi].step(Date.now()); sims[pi].input(D.pairs[pi].indexOf(p.id), action.down !== false, +action.t || Date.now()); return;
+    duelMsg(pi, D.pairs[pi].indexOf(p.id), action.m); return;
   }
+  if (action.type === 'ctestResult') return ctestResult(token, action);
   gm.handle(token, action);
 });
 setInterval(() => gm.tick(), 200);
@@ -114,7 +129,7 @@ document.getElementById('btnNext').onclick = () => {
   const G = gm.G;
   if (G.phase === 'duel' && !G.brief && gm.R.duel.running) {
     if (!confirm('Leállítod a párbajokat most? Az eddigi állás számít.')) return;
-    (sims || []).forEach((x, pi) => { if (!x.reported) { x.done = x.reported = true; host({ type: 'host_duelResult', pi, scores: x.score }); } });
+    (sims || []).forEach((x, pi) => { if (!x.reported) { x.reported = true; host({ type: 'host_duelResult', pi, scores: x.sim.score.slice() }); } });
     return;
   }
   const startsClock = G.brief || G.phase === 'mg_intro';
@@ -136,6 +151,50 @@ function nextLabel() {
   if (TIMED_RUNNING()) return b.textContent = G.phase === 'minigame' ? '⏹ Leállítás' : G.phase === 'treasury' ? '🔒 Bezárás most' : '⏭ Lezárás most';
   b.textContent = 'Tovább ▶';
 }
+// ---------- kapcsolatpróba ----------
+// Minden telefon megméri: mennyi egy út a szerverig, és létrejön-e a közvetlen kapcsolat a párjával (hotspot / Wi-Fi),
+// közben mindenki egyszerre küldözget, mint egy párbajban. Az eredményből a tablet megmondja, mire számíthattok.
+function ctestStart() {
+  const hum = gm.G.players.filter(p => !p.isBot && p.token);
+  if (!hum.length) { alert('Előbb lépjenek be a telefonok (QR-kód), aztán indítsd a próbát.'); return; }
+  const n = hum.map(p => p.token), pairs = [];
+  for (let i = 0; i < n.length; i += 2) { if (n[i + 1]) pairs.push([n[i], n[i + 1]]); else if (n.length > 1) pairs.push([n[i], n[0]]); else pairs.push([n[i]]); }
+  ctest = { id: Date.now(), pairs, res: {}, at: Date.now() };
+  publish(); ctestShow();
+}
+function ctestResult(token, a) { if (!ctest || a.id !== ctest.id) return; ctest.res[token] = a; ctestShow(); }
+function ctestClose() { ctest = null; document.getElementById('ctestOv')?.remove(); publish(); }
+function ctestToggle() { directOn = !directOn; localStorage.setItem('korona-direct', directOn ? '1' : '0'); publish(); ctestShow(); }
+function ctestShow() {
+  if (!ctest) return;
+  let ov = document.getElementById('ctestOv');
+  if (!ov) { ov = document.createElement('div'); ov.id = 'ctestOv'; ov.className = 'rulesov ctestov'; document.body.appendChild(ov); }
+  const hum = gm.G.players.filter(p => !p.isBot), byTok = t => hum.find(p => p.token === t), el = Date.now() - ctest.at;
+  const rows = hum.map(p => {
+    const r = ctest.res[p.token], wait = el < 30000 ? '<span class="muted">⏳ mér…</span>' : '<span class="red">📵 nem válaszolt</span>';
+    const srv = r ? (r.srv ? `<b class="${r.srv.med > 250 ? 'red' : r.srv.med > 150 ? 'gold' : 'green'}">${r.srv.med} ms</b>` : '<span class="red">nem érte el</span>') : wait;
+    const dir = !r ? wait : !r.dir.length ? '<span class="muted">— (nincs párja)</span>' : r.dir.map(d => { const o = byTok(d.to);
+      return d.ok ? `<b class="green">⚡ ${d.med} ms</b> <span class="muted">(${esc(o?.name || '?')}${d.loss > 5 ? `, ${d.loss}% elveszett` : ''})</span>` : `<span class="gold">✖ nem jött létre</span> <span class="muted">(${esc(o?.name || '?')})</span>`; }).join('<br>');
+    return `<tr><td style="border-left:8px solid ${C[p.color].hex}">${esc(p.name)}</td><td>${srv}</td><td>${dir}</td></tr>`;
+  }).join('');
+  const R = hum.map(p => ctest.res[p.token]).filter(Boolean), all = R.length === hum.length;
+  const dirAll = R.flatMap(r => r.dir), dirOk = dirAll.length && dirAll.every(d => d.ok && d.p95 < 90 && d.loss <= 10), dirSome = dirAll.some(d => d.ok);
+  const srvMax = Math.max(0, ...R.map(r => r.srv?.med || 999));
+  let verdict = '<p class="muted">Mindjárt kész… (kb. 15 mp)</p>';
+  if (all || el > 30000) {
+    if (!R.length) verdict = '<p class="red">Egy telefon sem válaszolt. Nyitva van rajtuk a játék?</p>';
+    else if (directOn && dirOk) verdict = `<p class="green" style="font-size:30px">⚡ Szuper! A telefonok közvetlenül látják egymást.</p><p>A párbajok gyorsak lesznek: az ellenfél mozdulata ~${Math.max(...dirAll.map(d => d.med))} ms alatt ér át.</p>`;
+    else if (srvMax <= 200) verdict = `<p class="green" style="font-size:30px">☁️ Jó lesz, a szerveren át.</p><p>${directOn ? (dirSome ? 'A közvetlen kapcsolat csak néhány telefonnál jött létre; ' : 'A közvetlen kapcsolat nem jött létre (ez a hotspot / router nem engedi); ') : ''}a saját mozdulatod így is azonnali, az ellenfélé kb. ${Math.round(srvMax)} ms alatt ér át — a játék ezt kisimítja.</p>`;
+    else verdict = `<p class="red" style="font-size:30px">⚠️ Lassú a net (${Math.round(srvMax)} ms).</p><p>A párbaj menni fog, de az ellenfél mozgása akadozhat. Tegyétek a telefonokat közelebb a hotspothoz, kapcsoljátok ki a letöltéseket, és mérjetek újra.</p>`;
+  }
+  ov.innerHTML = `<div class="ctbox"><h1>📶 Kapcsolatpróba</h1><p class="muted">Minden telefon megméri a szervert és a közvetlen kapcsolatot a párjával, közben mindenki egyszerre küld adatot, mint egy párbajban.</p>
+    <table class="cttab"><tr><th>Játékos</th><th>Szerver (oda-vissza)</th><th>Közvetlen kapcsolat</th></tr>${rows}</table>
+    <div class="ctverdict">${verdict}</div>
+    <div class="row" style="justify-content:center;gap:14px;margin-top:14px"><button onclick="ctestToggle()">${directOn ? '⚡ Közvetlen kapcsolat: BE' : '☁️ Közvetlen kapcsolat: KI (csak szerver)'}</button>
+    <button onclick="ctestStart()">🔁 Újra mérem</button><button class="primary" onclick="ctestClose()">✔ Kész</button></div></div>`;
+}
+setInterval(() => { if (ctest && Date.now() - ctest.at < 32000) ctestShow(); }, 1000);
+document.getElementById('btnNet').onclick = () => ctestStart();
 document.getElementById('btnNew').onclick = () => { if (confirm('Biztosan új játékot kezdesz? A mostani állás elvész.')) { clearTimeout(saveT); localStorage.removeItem(SAVE); Promise.resolve(net.clearGame()).catch(() => {}).finally(() => location.reload()); } };
 
 // ---------- narrátor ----------
@@ -276,11 +335,12 @@ function render() {
   // állás
   const order = v.players.slice().sort((a, b) => a.rank - b.rank || b.vp - a.vp);
   const showReady = READY_PH.includes(v.phase);
-  document.getElementById('board').innerHTML = `<h2>${G.phase === 'lobby' ? 'Játékosok' : 'Állás'}</h2>` + order.map(p => `<div class="pl ${G.phase !== 'lobby' && p.rank === 1 ? 'lead' : ''}" style="border-left:8px solid ${C[p.color].hex}">
+  document.querySelector('.tablo').classList.toggle('wide', G.phase === 'intro');   // a szabálydiáknál az egész szélesség a diáé
+  document.getElementById('board').innerHTML = `<div id="boardFit"><h2>${G.phase === 'lobby' ? 'Játékosok' : 'Állás'}</h2>` + order.map(p => `<div class="pl ${G.phase !== 'lobby' && p.rank === 1 ? 'lead' : ''}" style="border-left:8px solid ${C[p.color].hex}">
     <div class="rk">${G.phase === 'lobby' ? '' : p.rank + '.'}</div>${av(p, showReady && !p.ready ? '' : '')}
     <div style="min-width:0"><div class="nm">${G.phase !== 'lobby' && p.rank === 1 ? '👑 ' : ''}${esc(p.name)}${p.connected === false ? ' 📵' : ''}${showReady ? (p.ready ? ' <span class="green">✔</span>' : ' <span class="muted">⏳</span>') : ''}</div>
     <div class="sub">❤️ ${p.hp} · <span class="gold">💰 ${p.gold}</span></div></div>
-    <div class="vp">${p.vp}<small>⭐</small></div></div>`).join('');
+    <div class="vp">${p.vp}<small>⭐</small></div></div>`).join('') + '</div>';
   // színpad
   let h = '';
   const readyLine = () => { const r = v.players.filter(p => p.ready).length; return `<div class="readyline">${v.players.map(p => av(p, p.ready ? '' : 'wait')).join('')}</div><div class="readycount">Kész: <b>${r} / ${v.players.length}</b></div>`; };
@@ -290,9 +350,12 @@ function render() {
         <p>1. Olvassátok be a QR-kódot a telefonnal.<br>2. Írjátok be a neveteket, válasszatok színt.</p><p class="muted" style="font-size:20px">Szobakód:</p><div class="roomcode">${room}</div></div></div>
         ${v.players.length ? '' : '<p class="muted">Még senki nincs bent…</p>'}
         <div class="row" style="margin-top:18px"><button onclick="host({type:'host_addBot'})">🤖 Bot hozzáadása</button>
+        <button onclick="ctestStart()">📶 Kapcsolatpróba</button>
         <button class="primary" ${v.players.length < 2 ? 'disabled' : ''} onclick="host({type:'host_start'})">▶ Játék indítása (${v.players.length}/8)</button></div>`; break;
     case 'intro': { const sl = KoronaHelp.INTRO[G.introStep] || KoronaHelp.INTRO[0];
-      h = `<div class="emoji">${sl.icon}</div><h1>${esc(sl.title)}</h1><ul class="slide">${sl.bullets.map(b => `<li>${esc(b)}</li>`).join('')}</ul><p class="muted small">Szabályok ${G.introStep + 1} / ${KoronaHelp.INTRO.length}</p>`; break; }
+      const ul = `<ul class="slide">${sl.bullets.map(b => `<li>${esc(b)}</li>`).join('')}</ul>`;
+      const fig = sl.id === 'intro_3' ? `<div class="slfig"><p class="figcap">${KoronaAbrak.wallCaption()}</p>${KoronaAbrak.wall()}</div>` : sl.id === 'intro_4' ? `<div class="slfig">${KoronaAbrak.soldiers()}</div>` : '';
+      h = `${fig ? `<h1 class="slh">${sl.icon} ${esc(sl.title)} <span class="muted" style="font-size:20px">· ${G.introStep + 1} / ${KoronaHelp.INTRO.length}</span></h1>` : `<div class="emoji">${sl.icon}</div><h1>${esc(sl.title)}</h1>`}${fig ? `<div class="slwrap">${ul}${fig}</div>` : ul + `<p class="muted small">Szabályok ${G.introStep + 1} / ${KoronaHelp.INTRO.length}</p>`}`; break; }
     case 'secret': h = `<div class="emoji">🤫</div><h1>Titkos fázis</h1><p>Takarjátok el a telefonotokat!</p><p class="muted">Küldetéskártyák${G.round >= 2 ? '. Néhányan az Árnyéktanácstól is kapnak egy ajánlatot — csak ők látják.' : ''}</p>`; break;
     case 'mg_intro': h = `<div class="emoji">🎮</div><h1>${esc(v.mgName)}</h1><p>${esc(Korona.MG[v.mg].intro)}</p>`; break;
     case 'minigame': h = `<div class="emoji">🎮</div><h1>${esc(v.mgName)}</h1><h2>Rajt! Mindenki a telefonját nézze!</h2>`; break;
@@ -347,7 +410,7 @@ ${v.phase === 'treasury_result' ? tipBox(v) : ''}`; break; }
   // a fő tartalmat csak változáskor írjuk újra (különben az animációk minden „kész” jelzésnél újraindulnának)
   if (h !== lastStage) { lastStage = h; document.getElementById('stageMain').innerHTML = h; }
   const rl = showReady ? readyLine() : '', sr = document.getElementById('stageReady'); if (sr.innerHTML !== rl) sr.innerHTML = rl;
-  fitStage();
+  fitStage(); fitBoard();
 }
 // a tableten SOHA nincs görgetés: ha a tartalom nem fér ki, kicsinyítjük (a párbaj rajzai maguk igazodnak)
 function fitStage() {
@@ -357,8 +420,14 @@ function fitStage() {
   const cs = getComputedStyle(st), have = st.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom), need = f.scrollHeight;
   f.style.zoom = need > have && need > 0 ? Math.max(.4, have / need).toFixed(3) : 1;
 }
-addEventListener('resize', fitStage);
-setInterval(fitStage, 700);   // az animációk / betöltődő elemek után is
+// az állás-lista (8 játékos) is mindig kifér: ha kell, kicsinyedik
+function fitBoard() {
+  const b = document.getElementById('board'), f = document.getElementById('boardFit'); if (!b || !f) return;
+  f.style.zoom = 1; const have = b.clientHeight, need = f.scrollHeight;
+  f.style.zoom = need > have && need > 0 ? Math.max(.45, have / need).toFixed(3) : 1;
+}
+addEventListener('resize', () => { fitStage(); fitBoard(); });
+setInterval(() => { fitStage(); fitBoard(); }, 700);   // az animációk / betöltődő elemek után is
 let lastStage = null;
 publish();
 </script></body></html>

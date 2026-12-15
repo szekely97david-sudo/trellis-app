@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b1020"><title>A Korona Ára</title><link rel="stylesheet" href="style.css?v=20261214f"></head>
+<meta name="theme-color" content="#0b1020"><title>A Korona Ára</title><link rel="stylesheet" href="style.css?v=20261215a"></head>
 <body>
 <div class="topbar" id="top" style="display:none"></div>
 <div class="phone" id="app"><h2 class="center" style="margin-top:40vh">Kapcsolódás…</h2></div>
 <div class="actionbar" id="bar" style="display:none"><div class="in" id="barin"></div></div>
-<script src="engine.js?v=20261214f"></script><script src="help.js?v=20261214f"></script><script src="game.js?v=20261214f"></script><script src="firebase-config.js?v=20261214f"></script><script src="net.js?v=20261214f"></script><script src="minigames.js?v=20261214f"></script><script src="ostrom.js?v=20261214f"></script><script src="parbaj.js?v=20261214f"></script>
+<script src="engine.js?v=20261215a"></script><script src="abrak.js?v=20261215a"></script><script src="help.js?v=20261215a"></script><script src="game.js?v=20261215a"></script><script src="firebase-config.js?v=20261215a"></script><script src="net.js?v=20261215a"></script><script src="minigames.js?v=20261215a"></script><script src="ostrom.js?v=20261215a"></script><script src="parbaj.js?v=20261215a"></script><script src="kozvetlen.js?v=20261215a"></script>
 <script>
 'use strict';
 const qs = new URLSearchParams(location.search);
@@ -30,10 +30,13 @@ net.onState(token, (p, v) => {
   // (enélkül a minijáték a régi adatokkal indult, és sosem küldte be a pontot)
   if (p && v && p.ph && v.ph && p.ph !== v.ph) return;
   pub = p; priv = v; offset = net.clockOffset(p); render();
+  if (p && p.duelLive) duelLive(p.duelLive);   // régi szerverszabálynál a bíró állása a pub-ban jön
+  ctestCheck();
 });
 // párbaj: a gyors, kicsi állás külön ágon jön (20×/mp), nem rajzolja újra az egész oldalt
 let liveDuel = null;
-if (net.onLive) net.onLive(v => { liveDuel = v; });
+if (net.onLive) net.onLive(v => duelLive(v));
+if (net.setId) net.setId(token);
 send({ type: 'hello' });
 const helloIv = setInterval(() => { if (!pub) send({ type: 'hello' }); else clearInterval(helloIv); }, 1500);
 setInterval(() => { if (priv) send({ type: 'ping' }); }, 5000);
@@ -80,7 +83,7 @@ function render() {
   }
   const key = pub.phase + ':' + pub.round;
   const changed = key !== lastKey;
-  if (changed) { if (dz?.raf) cancelAnimationFrame(dz.raf); dz = null; if (mgStop) { mgStop(); mgStop = null; } if (siegeIv) { clearInterval(siegeIv); siegeIv = null; } siegeStage = -1; lastKey = key; taxAmt = null; if (pub.phase !== 'planning') draft = null; window.scrollTo(0, 0); }
+  if (changed) { duelStop(); if (mgStop) { mgStop(); mgStop = null; } if (siegeIv) { clearInterval(siegeIv); siegeIv = null; } siegeStage = -1; lastKey = key; taxAmt = null; if (pub.phase !== 'planning') draft = null; window.scrollTo(0, 0); }
   if (pub.phase === 'minigame') { bar(null); if (changed) startMinigame(app); return; }
   if (pub.phase === 'planning') { if (changed || !draft) initDraft(); return renderPlanning(app); }
   if (pub.phase === 'siege') { bar(null); renderSiege(app, changed); return; }
@@ -93,19 +96,16 @@ function render() {
 
 // ---------- szabályok: bármikor megnézhető a telefonon ----------
 function wallExamplesStatic() {
-  const E = KoronaEngine, def = { a: 1, s: 1 }, ai = { a: 2, s: 1 };
-  const row = (w, lbl) => { const br = E.fightSide(def, w, ai, []).breachers;
-    return `<div class="exrow"><span class="exw">${lbl}</span><span class="exr ${br ? 'red' : 'green'}">${br ? `💥 ${br} betör` : '🏰 senki nem tör be'}</span></div>`; };
-  return `<div class="examples"><p class="small" style="margin:0 0 6px"><b>Példa:</b> 2 🏹 ellenséges íjász + 1 🛡️ ellenséges kardos támad egy oldalt, ahol 1 🏹 íjászod és 1 🛡️ kardosod áll.
-    Minden ellenséges íjász 1 nyilat lő. A fal ebből elnyel: 🪵 minden 3.-at, 🧱 minden 2.-at.</p>${row(0, '— nincs fal')}${row(1, '🪵 fakerítés')}${row(2, '🧱 kőfal')}</div>`;
+  return `<div class="examples"><p class="small" style="margin:0 0 6px"><b>Példa:</b> ${KoronaAbrak.wallCaption()}</p>${KoronaAbrak.wall()}</div>`;
 }
+const soldiersFig = () => `<div class="examples">${KoronaAbrak.soldiers()}</div>`;
 function showRules() {
   let o = $('#rules'); if (o) { o.remove(); return; }
   o = document.createElement('div'); o.id = 'rules'; o.className = 'rulesov';
   o.innerHTML = `<div class="rin"><div class="row between"><h2 style="margin:0">📖 Szabályok</h2><button onclick="showRules()">✖ Bezár</button></div>
-    ${KoronaHelp.INTRO.map(sl => `<div class="card"><h3>${sl.icon} ${esc(sl.title)}</h3><ul class="small">${sl.bullets.map(b => `<li>${esc(b)}</li>`).join('')}</ul>${sl.id === 'intro_3' ? wallExamplesStatic() : ''}</div>`).join('')}
+    ${KoronaHelp.INTRO.map(sl => `<div class="card"><h3>${sl.icon} ${esc(sl.title)}</h3><ul class="small">${sl.bullets.map(b => `<li>${esc(b)}</li>`).join('')}</ul>${sl.id === 'intro_3' ? wallExamplesStatic() : sl.id === 'intro_4' ? soldiersFig() : ''}</div>`).join('')}
     <div class="card"><h3>⚔️ Az ostrom röviden</h3><ol class="small"><li>A támadók 2–4 oldalról jönnek; hogy honnan, előre nem tudod.</li>
-      <li><b>Nyílzápor:</b> a védő íjászaid lőnek a támadókra, a támadó íjászok a védőidre. A fal felfog a támadó nyilakból (🪵 1, 🧱 3).</li>
+      <li><b>Nyílzápor:</b> a védő íjászaid lőnek a támadókra, a támadó íjászok a védőidre. A fal felfogja a támadó nyilak egy részét (🪵 minden 3.-at, 🧱 minden 2.-at).</li>
       <li><b>Közelharc:</b> kardos a kardos ellen; egy kardos két íjászt ér.</li>
       <li>Aki támadó ezután is áll, <b>betör</b>: egyenként 1 ❤️ (egy ostromban legfeljebb 4), és aranyat rabol.</li>
       <li>Ha senki nem tört be: <b>+10 ⭐</b>.</li></ol></div>
@@ -151,7 +151,7 @@ const VIEWS = {
     <div class="card"><b>Játékosok (${pub.players.length}/8)</b><div class="row wrap" style="margin-top:8px">${pub.players.map(p => pn(p.id)).join('')}</div></div>` }),
   intro: () => { const sl = KoronaHelp.INTRO[pub.introStep || 0] || KoronaHelp.INTRO[0];
     return { html: `<div class="card introcard pop"><div style="font-size:56px;text-align:center">${sl.icon}</div><h2 class="center">${esc(sl.title)}</h2><ul class="slide">${sl.bullets.map(b => `<li>${esc(b)}</li>`).join('')}</ul>
-      ${sl.id === 'intro_3' ? `<div class="wallmini">${wallExamplesStatic()}</div>` : ''}<p class="muted small center">Szabályok ${(pub.introStep || 0) + 1} / ${KoronaHelp.INTRO.length} · a játékvezető lapoz</p></div>
+      ${sl.id === 'intro_3' ? `<div class="wallmini">${wallExamplesStatic()}</div>` : sl.id === 'intro_4' ? soldiersFig() : ''}<p class="muted small center">Szabályok ${(pub.introStep || 0) + 1} / ${KoronaHelp.INTRO.length} · a játékvezető lapoz</p></div>
       <button class="ghost" style="width:100%" onclick="showRules()">📖 Az összes szabály egyben</button>` }; },
   secret: () => secretView(),
   mg_intro: () => ({ html: `${todo('👂', 'Hallgasd a narrátort, mindjárt indul!')}<div class="card center"><h1>🎮 ${esc(pub.mgName)}</h1><p style="font-size:20px">${esc(Korona.MG[pub.mg].intro)}</p></div>` }),
@@ -255,51 +255,124 @@ function duelOppCard() {
   return `<div class="card center pop duelvs"><div style="font-size:46px">${d.icon}</div><h2>${esc(d.name)}</h2><p style="font-size:22px">Ellenfeled: <b style="color:${oppHex(o)}">${esc(oppName(o))}</b></p>
     <p class="small">Győzelem: <b class="gold">+${d.win} arany és +5 ⭐</b> · vereség: +${d.lose} arany</p></div>`;
 }
-// párbaj: a saját telefonodon látod a teljes pályát (te és az ellenfeled), alatta a nagy gomb
-let dz = null;   // { key, pi, side, sent, pressAt, snap, prev, raf }
+// párbaj: a saját telefonodon látod a teljes pályát (te és az ellenfeled), alatta a nagy gomb.
+// A meccset a telefon MAGA számolja (KoronaParbaj.Match): a saját nyomásod azonnal hat. Az ellenfél nyomásai három úton
+// jönnek (amelyik előbb ér ide): közvetlenül a Wi-Fi-n/hotspoton, a szerveren át, és a tablet (bíró) állásában;
+// ha az ellenfél nyomása később ér be, a meccs visszateker, és újraszámolja a jelent. A tablet állásához igazodunk.
+let dz = null;
+const direct = window.KoronaDirect && net.myId ? new KoronaDirect(net) : null;
+function duelStop() { if (!dz) return; if (dz.raf) cancelAnimationFrame(dz.raf); clearInterval(dz.hb); if (dz.offInp) dz.offInp(); if (direct) direct.close('d' + dz.key); dz = null; }
+function duelMsg(full) { const E = dz.mine, b = Math.max(0, E.length - (full ? 300 : 16)); return JSON.stringify({ k: dz.key, b, e: E.slice(b), c: Math.round(now()) }); }
+function duelSend(server) {
+  if (!dz) return; const s = duelMsg(server && dz.hbn % 39 === 0);   // kb. 2 mp-enként a teljes lista (újratöltött tabletnek / ellenfélnek)
+  if (dz.peer) dz.peer.send(s);
+  if (server && !(net.sendInp && net.sendInp(s))) send({ type: 'duelEv', m: duelMsg(false) });   // régi szerverszabálynál a tableten át
+}
+function duelLive(v) { if (dz && v && v.k === dz.base && v.m) dz.m.applyKey(v.m[dz.pi], now()); }
 function renderDuel(app) {
-  const d = pub.duel, pi = d.pairs.findIndex(x => x.includes(priv.you.id)), live = pub.duelLive?.[pi];
-  const key = pub.round + '|' + d.startAt + '|' + pi;
-  if (!dz || dz.key !== key || !$('#dcv')) {
-    if (dz?.raf) cancelAnimationFrame(dz.raf);
-    if (pi < 0) { app.innerHTML = '<div class="card center"><h2>Most nem játszol párbajt</h2></div>'; dz = null; return; }
-    const side = d.pairs[pi].indexOf(priv.you.id), o = d.pairs[pi][1 - side];
-    dz = { key, pi, side, o, sent: 0, downAt: 0, upAt: 0, hold: false, snap: null, prev: null, vis: {} };
-    const PADTXT = { foci: 'FUSS!<small>tartsd nyomva</small>', hoki: 'FORDÍTS!<small>nyomj egyet</small>', kupa: 'FLIPPER!<small>tartsd nyomva</small>', golf: 'ÜTÉS<small>nyomd · tartsd · engedd el</small>' };
-    app.innerHTML = `<div class="duelpad"><div class="dfield" id="dfield"><div class="dhud"><span style="color:${C[priv.you.color].hex}">TE</span><b id="dsc">0 : 0</b><span id="dtime" class="dtime"></span><span style="color:${oppHex(o)}">${esc(oppName(o))}</span></div>
-      <canvas id="dcv" class="pcv"></canvas><p class="center dhint" id="dhint">${d.icon} ${esc(d.name)} · ${esc((KoronaHelp.PHASE['duel_' + d.game] || {}).tip || '')}</p></div>
-      <button id="pad" class="padbtn" style="--c:${C[priv.you.color].hex}">${PADTXT[d.game] || 'NYOMD!'}</button></div>`;
-    const pad = $('#pad');
-    // lenyomás ÉS felengedés is megy a bírónak (a foci, a flipper és a golf nyomva tartós)
-    pad.onpointerdown = e => { e.preventDefault(); try { pad.setPointerCapture(e.pointerId); } catch (x) {} if (dz.snap?.done || dz.hold) return;
-      dz.hold = true; dz.sent++; dz.downAt = now(); send({ type: 'duelPress', down: true, t: dz.downAt }); pad.classList.add('down'); if (navigator.vibrate) navigator.vibrate(20); };
-    const up = e => { if (!dz.hold) return; dz.hold = false; dz.upAt = now(); send({ type: 'duelPress', down: false, t: dz.upAt }); pad.classList.remove('down'); };
-    pad.onpointerup = up; pad.onpointercancel = up; pad.onlostpointercapture = up; pad.oncontextmenu = e => e.preventDefault();
-    const loop = () => {
-      dz.raf = requestAnimationFrame(loop);
-      const cv = $('#dcv'); if (!cv) return;
-      const lv = liveDuel && liveDuel.k === dz.key.slice(0, dz.key.lastIndexOf('|')) ? liveDuel.s?.[dz.pi] : null;
-      if (lv && (!dz.snap || lv.t > dz.snap.t)) { dz.prev = dz.snap; dz.snap = lv; duelScore(); }
-      const [W, H] = KoronaParbaj.SIZE[d.game], fe = $('#dfield'), land = innerWidth > innerHeight;
-      const top = $('#top')?.offsetHeight || 0, padH = land ? 0 : ($('#pad')?.offsetHeight || 110);
-      const maxW = fe.clientWidth, maxH = innerHeight - top - padH - (land ? 50 : 76);
-      const k = Math.max(.1, Math.min(maxW / W, maxH / H)), cw = Math.round(W * k), chh = Math.round(H * k);
-      if (cv.width !== cw || cv.height !== chh) { cv.width = cw; cv.height = chh; cv.style.width = cw + 'px'; cv.style.height = chh + 'px'; }
-      const sn = dz.snap; const pending = sn ? Math.max(0, dz.sent - (sn.pc?.[dz.side] || 0)) : 0;
-      KoronaParbaj.draw(cv, d.game, sn, { now: now(), me: dz.side, seed: d.seed + pi * 7919, names: d.pairs[pi].map(id => id === priv.you.id ? 'TE' : oppName(id)),
-        hex: d.pairs[pi].map(id => id === priv.you.id ? C[priv.you.color].hex : oppHex(id)), vis: dz.vis, pending, hold: dz.hold, downAt: dz.downAt, upAt: dz.upAt });
-      const tl = $('#dtime'); if (tl && sn) { const left = Math.max(0, Math.ceil((sn.end - Math.max(now(), sn.st)) / 1000)); tl.textContent = sn.done ? '' : '⏱ ' + left; }
-    };
-    loop();
-  }
-  if (live && (!dz.snap || live.t > dz.snap.t)) { dz.prev = dz.snap; dz.snap = live; }
-  duelScore();
+  const d = pub.duel, pi = d.pairs.findIndex(x => x.includes(priv.you.id));
+  const base = pub.round + '|' + d.startAt, key = base + '|' + pi;
+  if (dz && dz.key === key && $('#dcv')) return duelScore();
+  duelStop();
+  if (pi < 0) { app.innerHTML = '<div class="card center"><h2>Most nem játszol párbajt</h2></div>'; return; }
+  if (!d.startAt) { app.innerHTML = '<div class="card center"><h2>Mindjárt kezdődik…</h2></div>'; return; }
+  const side = d.pairs[pi].indexOf(priv.you.id), o = d.pairs[pi][1 - side], oNid = P(o)?.nid || null;
+  const m = new KoronaParbaj.Match({ game: d.game, seed: d.seed + pi * 7919, startAt: d.startAt, sides: d.pairs[pi].map((id, s) => ({ id, bot: d.bots?.[pi]?.[s] ?? null })) });
+  let mine = []; try { mine = JSON.parse(sessionStorage.getItem('korona-duel-' + key) || '[]'); } catch (e) {}
+  dz = { key, base, pi, side, o, m, mine, hold: false, vis: {}, hbn: 0, sc: '' };
+  if (mine.length) { m.merge(side, 0, mine); dz.hold = !!mine[mine.length - 1][1]; }
+  const onOpp = str => { if (!dz || dz.m !== m) return; let x; try { x = JSON.parse(str); } catch (e) { return; } if (x && x.k === key) m.recv(1 - side, x); };
+  if (oNid && net.onInp) dz.offInp = net.onInp(oNid, onOpp);
+  if (oNid && direct && pub.direct !== false) dz.peer = direct.open('d' + key, oNid, onOpp);
+  dz.hb = setInterval(() => { if (!dz) return; dz.hbn++; duelSend(dz.hbn % 3 === 0); if (dz.peer && dz.hbn % 20 === 0) direct.ping(dz.peer); }, 50);
+  const PADTXT = { foci: 'FUSS!<small>tartsd nyomva</small>', hoki: 'FORDÍTS!<small>nyomj egyet</small>', kupa: 'FLIPPER!<small>tartsd nyomva</small>', golf: 'ÜTÉS<small>nyomd · tartsd · engedd el</small>' };
+  app.innerHTML = `<div class="duelpad"><div class="dfield" id="dfield"><div class="dhud"><span style="color:${C[priv.you.color].hex}">TE</span><b id="dsc">0 : 0</b><span id="dtime" class="dtime"></span><span id="dnet" class="dnet"></span><span style="color:${oppHex(o)}">${esc(oppName(o))}</span></div>
+    <canvas id="dcv" class="pcv"></canvas><p class="center dhint" id="dhint">${d.icon} ${esc(d.name)} · ${esc((KoronaHelp.PHASE['duel_' + d.game] || {}).tip || '')}</p></div>
+    <button id="pad" class="padbtn" style="--c:${C[priv.you.color].hex}">${PADTXT[d.game] || 'NYOMD!'}</button></div>`;
+  const pad = $('#pad');
+  // a saját nyomás: azonnal a saját meccsbe, és ki az ellenfélnek + a bírónak (lenyomás ÉS felengedés)
+  const press = down => {
+    if (!dz || dz.m !== m || dz.hold === down) return;
+    if (down && m.sim.done) return;
+    dz.hold = down; const t = Math.round(now()); mine.push([t, down ? 1 : 0]); m.merge(side, mine.length - 1, [mine[mine.length - 1]]);
+    try { sessionStorage.setItem('korona-duel-' + key, JSON.stringify(mine)); } catch (e) {}
+    duelSend(true);
+  };
+  pad.onpointerdown = e => { e.preventDefault(); try { pad.setPointerCapture(e.pointerId); } catch (x) {} if (dz.hold) return; press(true); pad.classList.add('down'); if (navigator.vibrate) navigator.vibrate(20); };
+  const up = () => { if (!dz || !dz.hold) return; press(false); pad.classList.remove('down'); };
+  pad.onpointerup = up; pad.onpointercancel = up; pad.onlostpointercapture = up; pad.oncontextmenu = e => e.preventDefault();
+  const names = d.pairs[pi].map(id => id === priv.you.id ? 'TE' : oppName(id)), hex = d.pairs[pi].map(id => id === priv.you.id ? C[priv.you.color].hex : oppHex(id));
+  const loop = () => {
+    if (!dz || dz.m !== m) return;
+    dz.raf = requestAnimationFrame(loop);
+    const cv = $('#dcv'); if (!cv) return;
+    const tn = now(); m.advance(tn);
+    const [W, H] = KoronaParbaj.SIZE[d.game], fe = $('#dfield'), land = innerWidth > innerHeight;
+    const top = $('#top')?.offsetHeight || 0, padH = land ? 0 : ($('#pad')?.offsetHeight || 110);
+    const maxW = fe.clientWidth, maxH = innerHeight - top - padH - (land ? 50 : 76);
+    const k = Math.max(.1, Math.min(maxW / W, maxH / H)), cw = Math.round(W * k), chh = Math.round(H * k);
+    if (cv.width !== cw || cv.height !== chh) { cv.width = cw; cv.height = chh; cv.style.width = cw + 'px'; cv.style.height = chh + 'px'; }
+    const sn = dz.snap = m.sim.snap();
+    KoronaParbaj.draw(cv, d.game, sn, { now: tn, me: side, seed: d.seed + pi * 7919, names, hex, vis: dz.vis, hold: null, pending: 0 });
+    const tl = $('#dtime'); if (tl) { const left = Math.max(0, Math.ceil((sn.end - Math.max(tn, sn.st)) / 1000)); tl.textContent = sn.done ? '' : '⏱ ' + left; }
+    const nt = $('#dnet'); if (nt && dz.hbn % 20 === 1) { const p = dz.peer, r = p && p.rtt.slice(-5);
+      nt.textContent = !oNid ? '' : p && p.state === 'open' ? '⚡' + (r.length ? Math.round(r.reduce((a, b) => a + b, 0) / r.length) + 'ms' : '') : '☁️'; }
+    duelScore();
+  };
+  loop();
 }
 function duelScore() {
-  if (!dz || !$('#dsc')) return;
-  const sc = dz.snap?.sc || [0, 0], me = Math.min(sc[dz.side], 5), op = Math.min(sc[1 - dz.side], 5);
-  $('#dsc').textContent = me + ' : ' + op;
-  if (dz.snap?.done && !dz.doneShown) dz.doneShown = true, $('#dhint').innerHTML = `<b class="gold">${me > op ? '🏆 Megnyerted!' : me < op ? 'Most az ellenfeled nyert.' : 'Döntetlen!'}</b> Várjuk a többi párt…`;
+  if (!dz || !$('#dsc') || !dz.snap) return;
+  const sc = dz.snap.sc || [0, 0], me = Math.min(sc[dz.side], 5), op = Math.min(sc[1 - dz.side], 5), txt = me + ' : ' + op;
+  if (dz.sc !== txt) { dz.sc = txt; $('#dsc').textContent = txt; }
+  if (dz.snap.done && !dz.doneShown) dz.doneShown = true, $('#dhint').innerHTML = `<b class="gold">${me > op ? '🏆 Megnyerted!' : me < op ? 'Most az ellenfeled nyert.' : 'Döntetlen!'}</b> Várjuk a többi párt…`;
+}
+// ---------- kapcsolatpróba (a tablet indítja) ----------
+// 1) 5× oda-vissza a szerverig; 2) közvetlen kapcsolat a párunkkal (WebRTC); 3) 6 mp terhelés: 20×/mp közvetlen ping +
+// folyamatos szerver-ping — mindenki egyszerre, mint egy párbajban. Az eredmény a tabletre megy.
+let ctestId = null;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function ctestOv(html) {
+  let ov = document.getElementById('ctestPh');
+  if (html == null) { if (ov) ov.remove(); return; }
+  if (!ov) { ov = document.createElement('div'); ov.id = 'ctestPh'; ov.className = 'ctestph'; document.body.appendChild(ov); }
+  ov.innerHTML = `<div class="card center pop">${html}</div>`;
+}
+function ctestCheck() {
+  const ct = pub && pub.ctest;
+  if (!ct) { if (ctestId && !document.querySelector('#ctestPh .keep')) ctestOv(null); ctestId = null; return; }
+  if (!priv || ct.id === ctestId) return;
+  ctestId = ct.id; ctestRun(ct).catch(e => { console.warn(e); ctestOv(`<h2>A próba megakadt</h2><p class="muted">${esc(e.message || e)}</p><button onclick="ctestOv(null)">Bezár</button>`); });
+}
+async function ctestRun(ct) {
+  const me = net.myId ? net.myId() : token, key = 't' + ct.id;
+  const step = t => { if (ctestId === ct.id) ctestOv(`<div style="font-size:56px">📶</div><h2>Kapcsolatpróba…</h2><p>${t}</p><p class="muted small">kb. 15 mp — ne zárd le a telefont</p>`); };
+  step('1/3 · szerver');
+  const partners = ct.pairs.filter(p => p.includes(me)).map(p => p[0] === me ? p[1] : p[0]).filter(x => x && x !== me);
+  const peers = direct && pub.direct !== false ? partners.map(r => ({ r, p: direct.open(key, r, () => {}) })) : [];
+  const srv = [];
+  for (let i = 0; i < 5; i++) { try { srv.push(await net.pingServer()); } catch (e) {} }
+  step('2/3 · közvetlen kapcsolat a párodhoz');
+  const t0 = performance.now(); while (performance.now() - t0 < 8000 && peers.some(x => x.p.state === 'connecting')) await sleep(200);
+  step('3/3 · terhelés, mintha párbaj lenne');
+  const tEnd = performance.now() + 6000; let busy = false;
+  while (performance.now() < tEnd) {
+    peers.forEach(x => { if (x.p.state === 'open') direct.ping(x.p); });
+    if (!busy) { busy = true; net.pingServer().then(ms => { srv.push(ms); busy = false; }, () => { busy = false; }); }
+    await sleep(50);
+  }
+  await sleep(600);
+  const st = a => { const b = a.slice().sort((x, y) => x - y); return b.length ? { med: Math.round(b[b.length >> 1]), p95: Math.round(b[Math.min(b.length - 1, Math.floor(b.length * .95))]), n: b.length } : null; };
+  const dir = peers.map(x => ({ to: x.r, ok: x.p.rtt.length > 0, ...(st(x.p.rtt) || {}), loss: x.p.sent ? Math.max(0, Math.round(100 * (1 - x.p.rtt.length / x.p.sent))) : null }));
+  const S = st(srv);
+  send({ type: 'ctestResult', id: ct.id, srv: S, dir });
+  if (direct) direct.close(key);
+  if (ctestId !== ct.id) return;
+  const d = dir.find(x => x.ok);
+  ctestOv(`<div class="keep" style="font-size:56px">${d ? '⚡' : '☁️'}</div><h2>Kész!</h2>
+    <p>Szerver: <b>${S ? S.med + ' ms' : 'nem érte el'}</b></p>
+    <p>${!dir.length ? 'Közvetlen kapcsolat: —' : d ? `Közvetlen kapcsolat: <b class="green">${d.med} ms</b>` : 'Közvetlen kapcsolat: <b class="gold">nem jött létre</b> (szerveren át megy)'}</p>
+    <p class="muted small">Az összesítés a tableten látszik.</p><button class="primary" onclick="ctestOv(null)">Rendben</button>`);
 }
 function duelResultView() {
   const d = pub.duel, me = d.prize?.[priv.you.id], o = duelOpp();
@@ -454,13 +527,7 @@ function renderPlanning(app) {
   tickTimer();
 }
 // ---------- a fal: mit jelent, hogy „1 nyilat fog fel”? (valódi számolás a motorral) ----------
-function wallExamples() {
-  const E = KoronaEngine, def = { a: 1, s: 1 }, ai = { a: 2, s: 1 };
-  const row = (w, lbl) => { const f = E.fightSide(def, w, ai, []); const br = f.breachers;
-    return `<div class="exrow"><span class="exw">${lbl}</span><span class="exr ${br ? 'red' : 'green'}">${br ? `💥 ${br} betör` : '🏰 senki nem tör be'}</span></div>`; };
-  return `<div class="examples"><p class="small" style="margin:0 0 6px"><b>Példa:</b> egy oldalt 2 🏹 ellenséges íjász és 1 🛡️ ellenséges kardos támad. Ott állsz 1 🏹 íjásszal és 1 🛡️ kardossal.</p>
-    ${row(0, '— nincs fal')}${row(1, '🪵 fakerítés')}${row(2, '🧱 kőfal')}</div>`;
-}
+function wallExamples() { return wallExamplesStatic(); }
 function wallHelp() {
   return `<div class="card wallhelp"><h3 style="margin-top:0">🧱 Mire jó a fal?</h3>
     <p class="small">Az ostrom elején az ellenség íjászai rálőnek a védőidre: <b>minden ellenséges íjász 1 nyilat lő</b>.

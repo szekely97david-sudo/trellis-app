@@ -492,6 +492,8 @@
       pairs.flat().forEach(id => R.duel.score[id] = 0);
     }
     // minden pár egyszerre játszik; a tablet (bíró) jelenti a meccsek végét
+    // a párbaj gépi oldalainak ügyessége (null = ember); a telefon és a tablet is ebből építi fel ugyanazt a meccset
+    duelBots() { const D = this.R.duel; return D.pairs.map(pr => pr.map(id => id === 'lovag' ? .45 : (this.P(id)?.isBot ? this.P(id).skill : null))); }
     duelNext() { const D = this.R.duel; if (D.running) return; return this.advance(); }
     duelResult(a) {
       const D = this.R.duel, pi = a.pi | 0, pr = D.pairs[pi]; if (!D.running || !pr || D.finished[pi]) return;
@@ -752,7 +754,7 @@
       const G = this.G, R = this.R, sp = G.players.map(p => this.shown(p)), rk = E.ranks(sp);
       const v = {
         ph: this.phaseKey(), phase: G.phase, speed: this.speed, round: G.round, maxRounds: G.maxRounds, bonusAsked: G.bonusAsked, deadline: G.deadline, phaseStart: G.phaseStart, serverNow: now(), narr: G.narr,
-        players: sp.map(p => ({ id: p.id, name: p.name, color: p.color, isBot: p.isBot, connected: p.connected, hp: p.hp, vp: p.vp, walls: p.walls, gold: p.gold,
+        players: sp.map(p => ({ id: p.id, name: p.name, color: p.color, isBot: p.isBot, nid: p.isBot ? null : p.token, connected: p.connected, hp: p.hp, vp: p.vp, walls: p.walls, gold: p.gold,
           army: p.a + p.s, tier: R?.tiers && G.phase === 'planning' ? R.tiers[p.id] : E.tier(p, this.cfg), rank: rk[p.id], ready: !!R?.ready?.has(p.id) })),
         ann: G.ann, mg: R?.mg, ev: R?.ev, mgName: R ? MG[R.mg].name : null, help: G.help, brief: G.brief, introStep: G.introStep,
       };
@@ -767,7 +769,7 @@
           inside: this.active().filter(p => tr.exits[p.id] == null).map(p => p.id), closedAt: tr.open ? null : tr.close, allOut: !!tr.allOut };
       }
       if ((G.phase === 'duel' || G.phase === 'duel_result') && R.duel) { const D = R.duel; v.duel = { game: D.game, name: DUELS[D.game].name, icon: DUELS[D.game].icon, pairs: D.pairs, running: D.running,
-        startAt: D.startAt, seed: D.seed, score: D.score, finished: D.finished, prize: G.phase === 'duel_result' ? D.prize : null, win: this.cfg.duelWin, lose: this.cfg.duelLose }; }
+        startAt: D.startAt, seed: D.seed, bots: this.duelBots(), score: D.score, finished: D.finished, prize: G.phase === 'duel_result' ? D.prize : null, win: this.cfg.duelWin, lose: this.cfg.duelLose }; }
       if (G.phase === 'siege') v.siegeStep = G.siegeStep || 0;
       if (G.phase === 'council') v.effects = R.effects.map(e => ({ name: e.name, say: e.say }));
       if (G.phase === 'vote_result') v.vote = R.voteCount && { ...R.voteCount, yes_: R.voteYes };

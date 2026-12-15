@@ -28,6 +28,14 @@
     // telefon oldal
     send(token, action) { this.ch.postMessage({ kind: 'act', token, action }); }
     onState(token, cb) { this.handlers.state = d => cb(d.pub, d.priv[token] || null); }
+    // párbaj-nyomások (inp) és a közvetlen kapcsolat felépítése (sig) — egy böngészőn belül
+    setId(id) { this.id = id; }
+    myId() { return this.id; }
+    sendInp(str) { this.ch.postMessage({ kind: 'inp', from: this.id, s: str }); }
+    onInp(nid, cb) { const L = this.inpL || (this.inpL = []), f = d => { if (d.from === nid) cb(d.s); }; L.push(f); this.handlers.inp = d => (this.inpL || []).forEach(g => g(d)); return () => { const i = L.indexOf(f); if (i >= 0) L.splice(i, 1); }; }
+    sendSig(to, obj) { this.ch.postMessage({ kind: 'sig', to, from: this.id, d: JSON.stringify(obj) }); }
+    onSig(cb) { this.handlers.sig = d => { if (d.to === this.id) { try { cb(d.from, JSON.parse(d.d)); } catch (e) {} } }; }
+    pingServer() { return Promise.resolve(1); }
   }
 
   // ---------- Firebase ----------
@@ -117,7 +125,7 @@
     }
     saveGame(str) { this.later(() => this.ref.child('save').set(str).catch(e => console.warn('save', e))); }
     loadGame() { return this._ready.then(() => this.ref.child('save').get()).then(s => s.val()); }
-    clearGame() { return this._ready.then(() => this.ref.update({ save: null, pub: null, priv: null, acts: null, live: null })); }
+    clearGame() { return this._ready.then(() => this.ref.update({ save: null, pub: null, priv: null, acts: null, live: null }).then(() => this.ref.update({ inp: null, sig: null }).catch(() => {}))); }
 
     // ---------- telefon ----------
     send(_token, action) {
@@ -132,6 +140,39 @@
       });
     }
   }
+
+  /* ---------- párbaj: a gombnyomások telefonról telefonra (inp), és a közvetlen kapcsolat felépítése (sig) ----------
+     inp/<uid>      a telefon saját nyomásai (szöveg) — bárki olvashatja, csak ő írja
+     sig/<uid>/<id> üzenet a közvetlen (WebRTC) kapcsolat felépítéséhez — bárki írhat bele a saját nevében, csak a címzett olvassa
+     Ha a szerver szabálya még a régi (nincs inp), az inpBad jelzés után a nyomások a tableten át mennek (acts + live). */
+  FirebaseNet.prototype.myId = function () { return this.uid; };
+  FirebaseNet.prototype.sendInp = function (str) {
+    if (this.inpBad) return false;
+    this.later(() => this.ref.child('inp/' + this.uid).set(str).catch(e => { this.inpBad = true; console.warn('inp: a database.rules.json új inp ága kell', e); }));
+    return true;
+  };
+  FirebaseNet.prototype.onInp = function (nid, cb) {
+    let r = null, off = false;
+    this.later(() => { if (off) return; r = this.ref.child('inp/' + nid); r.on('value', s => { const v = s.val(); if (v) cb(v); }, () => {}); });
+    return () => { off = true; if (r) r.off(); };
+  };
+  FirebaseNet.prototype.sendSig = function (to, obj) {
+    this.later(() => this.ref.child('sig/' + to).push({ f: this.uid, d: JSON.stringify(obj) }).catch(e => console.warn('sig', e)));
+  };
+  FirebaseNet.prototype.onSig = function (cb) {
+    this.later(() => this.ref.child('sig/' + this.uid).on('child_added', s => {
+      const v = s.val(); s.ref.remove().catch(() => {});
+      if (v && typeof v.f === 'string') { try { cb(v.f, JSON.parse(v.d)); } catch (e) {} }
+    }, () => {}));
+  };
+  // egy oda-vissza út a szerverig (ms)
+  FirebaseNet.prototype.pingServer = function () {
+    return this._ready.then(() => {
+      const t0 = performance.now(), done = () => performance.now() - t0;
+      if (this.inpBad) return this.ref.child('acts').push({ t: this.uid, a: '{"type":"ping"}', ts: firebase.database.ServerValue.TIMESTAMP }).then(done);
+      return this.ref.child('inp/' + this.uid).set('p' + Date.now()).then(done, () => { this.inpBad = true; return this.pingServer(); });
+    });
+  };
 
   FirebaseNet.prototype.onLive = function (cb) {
     this.later(() => this.ref.child('live').on('value', s => { const v = s.val(); if (!v) return; try { cb(JSON.parse(v)); } catch (e) {} }));
