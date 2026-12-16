@@ -153,7 +153,7 @@ input:focus{outline:none;border-color:var(--gold)}
 .shake{animation:shake .5s 2}
 @keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
 .legend span{display:inline-flex;align-items:center;gap:5px}
-.legend{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;font-size:15px;color:var(--muted);margin-top:6px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;font-size:18px;color:var(--muted);margin-top:6px}
 /* kincstár */
 .pot{font-family:var(--serif);font-size:80px;font-weight:900;text-align:center;color:var(--gold);font-variant-numeric:tabular-nums;text-shadow:0 0 30px #f5c54266}
 .riskbar{height:16px;border-radius:8px;background:#ffffff14;overflow:hidden;margin:8px 0}.riskbar i{display:block;height:100%;background:linear-gradient(90deg,var(--green),var(--gold),var(--red))}
@@ -408,3 +408,54 @@ html:has(body.tablopage),body.tablopage{overflow:hidden;height:100%;overscroll-b
 .slwrap ul.slide{font-size:23px;line-height:1.35}
 .slwrap ul.slide li{margin:2px 0}
 .stage h1.slh{font-size:44px;margin:0 0 6px}
+/* párbaj vége: mindig látható réteg a pályán (fekve is), 2026-12-16 */
+.dfield{position:relative}
+.dover{position:absolute;left:6%;right:6%;top:38%;display:flex;flex-direction:column;align-items:center;gap:4px;padding:14px 10px;border-radius:16px;background:#0b1020e8;color:#fff;text-align:center;z-index:5;box-shadow:0 6px 24px #0008}
+.dover b{font-size:28px;color:#ffd76a}.dover span{font-size:24px;font-weight:700}.dover small{font-size:16px;opacity:.85}
+.padbtn.over{opacity:.55;filter:grayscale(.6)}
+.pathgrid button.want{background:#e0383e;color:#fff;outline:4px solid #fff8;animation:padhit .3s}
+/* keskeny telefon (≤360 px): a vásárlás és a vár oldalai egy oszlopban, 2026-12-16 */
+@media (max-width:360px){
+  .shop{grid-template-columns:1fr}
+  .fort{grid-template-columns:1fr;grid-template-areas:"n" "w" "e" "s"}
+  .fort .core{display:none}
+  .plantabs button{font-size:14px;padding:10px 2px}
+}
+/* minijátékok fekve (2026-12-16): ne kelljen görgetni; a Kovácsmester két oszlopban (balra a sáv, jobbra az ütésgomb) */
+@media (orientation:landscape) and (max-height:600px){
+  body.inmg .topbar{display:none}
+  body.inmg #app{padding-top:4px}
+  .mg .prompt{margin:4px 0;font-size:26px;min-height:0}
+  .mgbtns{grid-template-columns:repeat(4,1fr)}
+  .mgbtns button{height:calc(100vh - 170px);min-height:70px;max-height:140px}
+  .oddgrid,.pathgrid{width:min(100%,calc(100vh - 110px));margin:0 auto}
+  .mg .body:has(.forge){display:grid;grid-template-columns:1fr 34vw;grid-template-rows:auto auto 1fr auto;column-gap:16px;align-items:center}
+  .mg .body:has(.forge) > p:first-child{grid-column:1;grid-row:1;margin:0}
+  .mg .body:has(.forge) .forge{grid-column:1;grid-row:2;margin:10px 0}
+  .mg .body:has(.forge) #kres{grid-column:1;grid-row:3}
+  .mg .body:has(.forge) > p.small{grid-column:1;grid-row:4}
+  .mg .body:has(.forge) > button{grid-column:2;grid-row:1 / 5;height:calc(100vh - 90px) !important;min-height:120px}
+}
+.siegegrid .ostromsvg{max-width:min(300px,30vh)}   /* két sorban (4+4) nagyobb várak, 2026-12-16 */
+/* Végvári csata a tableten (2026-12-16) */
+.vvwrap{display:grid;grid-template-columns:1fr 300px;gap:12px;width:100%;height:400px}
+.vvmap{position:relative;min-height:0;border-radius:16px;overflow:hidden;box-shadow:0 6px 24px #0008}
+.vvmap canvas{display:block;width:100%;height:100%}
+.vvside{display:flex;flex-direction:column;gap:10px;min-height:0;text-align:left}
+.vvclock{font-size:40px;font-weight:900;text-align:center;color:var(--gold2)}.vvclock.rush{color:#ff5252;animation:pulse 1s infinite}.vvclock small{font-size:20px}
+.vvrank{display:flex;flex-direction:column;gap:6px}.vvr{background:#0006;border-radius:10px;padding:6px 10px;font-size:20px;display:flex;gap:6px;align-items:center}
+.vvr .vvp{margin-left:auto;font-weight:900;color:var(--gold2)}
+.vvnews{font-size:17px;color:#cfd8dc;display:flex;flex-direction:column;gap:4px}
+/* Végvári csata a telefonon */
+body.invv .topbar{display:none} body.invv #app{padding:0;max-width:none}
+.vvphone{position:fixed;inset:0;display:flex;flex-direction:column;background:#0b1020}
+.vvtop{display:flex;align-items:center;gap:8px;padding:6px 10px;font-weight:900;font-size:18px;color:#fff}
+.vvtop .grow{flex:1}.vvtop .rush{color:#ff5252}
+.vvcvbox{position:relative;flex:1;min-height:0}.vvcvbox canvas{display:block;width:100%;height:100%;touch-action:none}
+.vvhint{position:absolute;left:8px;right:8px;top:8px;background:#000b;color:#fff;border-radius:12px;padding:8px 10px;font-size:16px;text-align:center;pointer-events:none}
+.vvhelp{background:#f9a825;color:#000;font-weight:800}
+.vvbar{display:flex;gap:8px;padding:8px}.vvbar button{flex:1;min-height:56px;font-size:18px;font-weight:800;padding:4px}
+.vvbar button.on{background:var(--gold);color:var(--goldink)}
+.vvpcts{padding-bottom:0}.vvpcts button{min-height:52px;font-size:24px;line-height:1}.vvpcts button small{display:block;font-size:13px;font-weight:700}
+
+.vvtop .vvq{min-width:40px;height:40px;padding:0;border-radius:50%;font-size:20px;font-weight:900}   /* Végvári csata: szabályok (2026-12-16) */

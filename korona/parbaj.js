@@ -46,6 +46,10 @@
   const KU = { g: 1000, br: 15, cups: [384, 512, 640, 768, 896], cupTop: 498, cupBot: 590, cupHalf: 32, rimR: 6, floor: 690,
     pivot: [[86, 392], [1194, 392]], len: 165, fr: 11, rest: .55, up: -.5, wUp: 3.6, aim: [.25, .3, .34, .41, .53], wDown: 5, spawnX: [118, 1162], spawnY: 335, wallL: 16, wallR: 1264,
     ints: [3000, 2500, 2000, 1500, 600], maxBalls: 14 };
+  // forgó négyzet fent középen (az eredeti működési elve: lassan, kb. 24 mp/fordulat, oda-vissza jár; a ferde oldaláról
+  // a magasra ütött labda lepattan, így a közelebbi kupákba is be lehet találni). A szöge csak az időtől függ (visszatekerésnél is ugyanaz).
+  const SPIN = { x: 640, y: 26, h: 120, rate: Math.PI / 12 };   // h: fél oldalhossz; rate: 15°/mp
+  const kuSpin = (t, st) => tri(Math.max(0, t - st) / 1000 * SPIN.rate, 4 * Math.PI) * 2 * Math.PI;
   const kuTip = (side, th) => { const [px, py] = KU.pivot[side], c = Math.cos(th) * KU.len, s = Math.sin(th) * KU.len; return [side ? px - c : px + c, py + s]; };
   // ================= GOLF (oldalnézet, 1280×720) =================
   const GO = { g: 900, br: 9, tee: [[92, 343], [1188, 343]], cliffY: 352, cliffW: 180, water: 600, angMax: 75, angPer: 1667, powMin: 16, powMax: 184, powPer: 1400, vk: 5.3, iL: 420, iR: 860 };
@@ -217,6 +221,19 @@
             bounce(b, nx, ny, Math.abs(w) > .5 ? .35 : .1, s ? r * w * sn : -r * w * sn, r * w * c, .02);   // a flipper adott pontjának sebességével
             if (Math.abs(w) > .5) b.c = s;                                            // aki ütötte, olyan színű lesz
             b.onF = s; b.s = h.u;
+          }
+        }
+        {   // a forgó négyzet: a labda középpontját a négyzet saját koordinátáiba visszük, ott a legközelebbi pont
+          const a = kuSpin(t, this.startAt), ca = Math.cos(a), sa = Math.sin(a), dx = b.x - SPIN.x, dy = b.y - SPIN.y;
+          const lx = dx * ca + dy * sa, ly = -dx * sa + dy * ca, H = SPIN.h;
+          let qx = clamp(lx, -H, H), qy = clamp(ly, -H, H), nlx, nly, d;
+          if (qx === lx && qy === ly) {   // a középpont bent van: a legközelebbi oldalon toljuk ki
+            if (H - Math.abs(lx) < H - Math.abs(ly)) { qx = Math.sign(lx || 1) * H; nlx = Math.sign(lx || 1); nly = 0; } else { qy = Math.sign(ly || 1) * H; nlx = 0; nly = Math.sign(ly || 1); }
+            d = 0;
+          } else { d = hyp(lx - qx, ly - qy); nlx = (lx - qx) / d; nly = (ly - qy) / d; }
+          if (d < KU.br) {
+            const nx = nlx * ca - nly * sa, ny = nlx * sa + nly * ca, wx = qx * ca - qy * sa + SPIN.x, wy = qx * sa + qy * ca + SPIN.y;
+            b.x = wx + nx * KU.br; b.y = wy + ny * KU.br; bounce(b, nx, ny, .5, 0, 0, .05);
           }
         }
         for (const cx of KU.cups) for (const ex of [cx - KU.cupHalf, cx + KU.cupHalf]) {   // a kupák pereme
@@ -400,8 +417,10 @@
   /* draw(cv, game, s, o): s = a legutóbbi állás, o = { now, me (0|1|null néző), seed, names[2], hex[2], prev (előző állás),
      hold (a néző gombja most lenyomva? csak a telefonon), downAt / upAt (a néző utolsó lenyomása / felengedése), pending (még be nem ért nyomás) } */
   function draw(cv, game, s, o) {
-    const [W, H] = SIZE[game], g = cv.getContext('2d'), sc = cv.width / W;
-    const reset = () => g.setTransform(sc, 0, 0, sc, 0, 0);
+    const [W, H] = SIZE[game], g = cv.getContext('2d');
+    // o.rot: a vászon fekvő (H×W); a pálya „alja” (a néző kapuja) balra kerül: (x, y) → (H − y, x)
+    ROT = !!o.rot; const sc = ROT ? cv.height / W : cv.width / W;
+    const reset = () => ROT ? g.setTransform(0, sc, -sc, 0, H * sc, 0) : g.setTransform(sc, 0, 0, sc, 0, 0);
     reset(); g.clearRect(0, 0, W, H);
     if (!s) { g.fillStyle = '#0b1020'; g.fillRect(0, 0, W, H); return; }
     const me = o.me ?? 0, t = Math.min(o.now, s.end);
@@ -419,12 +438,14 @@
     };
     ({ foci: drawFoci, hoki: drawHoki, kupa: drawKupa, golf: drawGolf })[game](g, s, dt, sm, o, t, me, W, H, reset);
     reset();
-    if (o.now < s.st) { g.fillStyle = '#000a'; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.font = `900 ${Math.min(W, H) / 3}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(Math.ceil((s.st - o.now) / 1000), W / 2, H / 2); }
-    else if (s.done) { g.fillStyle = '#0009'; g.fillRect(0, H / 2 - 60, W, 120); label(g, 'VÉGE', W / 2, H / 2, '#ffd54f', 70); }
+    if (o.now < s.st) { g.fillStyle = '#000a'; g.fillRect(0, 0, W, H); label(g, String(Math.ceil((s.st - o.now) / 1000)), W / 2, H / 2, '#fff', Math.min(W, H) / 3); }
+    else if (s.done) { g.fillStyle = '#0009'; if (ROT) g.fillRect(0, 0, W, H); else g.fillRect(0, H / 2 - 60, W, 120); label(g, 'VÉGE', W / 2, H / 2, '#ffd54f', 70); }
   }
   const L = (a, b, k) => a + (b - a) * k;
   const circ = (g, x, y, r, fill, stroke, lw = 4) => { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = fill; g.fill(); if (stroke) { g.lineWidth = lw; g.strokeStyle = stroke; g.stroke(); } };
-  const label = (g, txt, x, y, col, size = 26) => { g.font = `900 ${size}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 7; g.strokeStyle = '#000b'; g.strokeText(txt, x, y); g.fillStyle = col; g.fillText(txt, x, y); };
+  let ROT = false;   // fekvő telefonon az álló pálya (foci, léghoki) negyedfordulattal: a felirat ilyenkor is álljon egyenesen
+  const label = (g, txt, x, y, col, size = 26) => { g.save(); g.translate(x, y); if (ROT) g.rotate(-Math.PI / 2);
+    g.font = `900 ${size}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 7; g.strokeStyle = '#000b'; g.strokeText(txt, 0, 0); g.fillStyle = col; g.fillText(txt, 0, 0); g.restore(); };
   const nm = (o, side) => side === o.me ? 'TE' : o.names[side];
 
   // ---- foci ----
@@ -490,6 +511,9 @@
     g.fillStyle = '#0b1020'; g.globalAlpha = .45; g.fillRect(0, 0, W, H); g.globalAlpha = 1;
     g.fillStyle = '#4e342e'; g.fillRect(0, 0, KU.wallL, H); g.fillRect(KU.wallR, 0, W - KU.wallR, H);
     g.fillStyle = '#6d4c41'; g.fillRect(320, KU.cupBot, 640, 26);
+    { const a = kuSpin(t, s.st); g.save(); g.translate(SPIN.x, SPIN.y); g.rotate(a);   // a forgó négyzet
+      g.fillStyle = '#8d6e63'; g.fillRect(-SPIN.h, -SPIN.h, 2 * SPIN.h, 2 * SPIN.h); g.lineWidth = 8; g.strokeStyle = '#3e2723'; g.strokeRect(-SPIN.h, -SPIN.h, 2 * SPIN.h, 2 * SPIN.h);
+      g.fillStyle = '#ffd54f'; g.beginPath(); g.arc(0, 0, 16, 0, TAU); g.fill(); g.restore(); }
     KU.cups.forEach((cx, i) => { const own = s.cups[i], x0 = cx - KU.cupHalf, x1 = cx + KU.cupHalf;
       g.beginPath(); g.moveTo(x0 - 4, KU.cupTop); g.lineTo(x1 + 4, KU.cupTop); g.lineTo(x1 - 4, KU.cupBot); g.lineTo(x0 + 4, KU.cupBot); g.closePath();
       g.fillStyle = own < 0 ? '#ffffff22' : o.hex[own]; g.fill(); g.lineWidth = 6; g.strokeStyle = own < 0 ? '#ffffffcc' : '#000a'; g.setLineDash(own < 0 ? [12, 8] : []); g.stroke(); g.setLineDash([]);

@@ -21,6 +21,18 @@
       bad(n = 5, lock = 300) { score = Math.max(0, score - n); lockUntil = performance.now() + lock; f.scoreEl.textContent = score + ' pont'; f.root.classList.remove('flash-bad'); void f.root.offsetWidth; f.root.classList.add('flash-bad'); },
       elapsed() { return (Date.now() - opt.startAt) / 1000; },
       after(ms, fn) { timers.push(setTimeout(fn, ms)); },
+      init: Math.max(0, opt.initScore | 0),   // újratöltés után: ennyi ponttal folytat (a nehézséget is ehhez igazítjuk)
+      shownAt: 0,
+      shown() { this.shownAt = performance.now(); },   // új feladat jelent meg: az ezután 150 ms-on belül kezdett érintés nem számít (dupla koppintás)
+      // érintés a body gombjain: felengedéskor értékel, ha az ujj nem mozdult el (görgetés) és nem a feladatváltás pillanatában kezdődött
+      tap(fn) {
+        let d = null;
+        f.body.onpointerdown = e => { const b = e.target.closest('button[data-i]'); d = b ? { b, x: e.clientX, y: e.clientY, t: performance.now() } : null; };
+        f.body.onpointercancel = () => { d = null; };
+        f.body.onpointerup = e => { const q = d; d = null; if (!q || !q.b.isConnected) return;
+          if (Math.hypot(e.clientX - q.x, e.clientY - q.y) > 16 || q.t < api.shownAt + 150) return;
+          fn(q.b); };
+      },
     };
     const iv = setInterval(() => {
       const left = (opt.startAt + opt.durationMs - Date.now()) / 1000;
@@ -41,9 +53,10 @@
   // ---------- 1. Színkáosz ----------
   const COLS = [{ n: 'PIROS', h: '#e53935' }, { n: 'KÉK', h: '#1e88e5' }, { n: 'ZÖLD', h: '#2e9e44' }, { n: 'SÁRGA', h: '#f2c200' }];
   function szinkaosz(el, opt) {
-    const r = mk(opt.seed);
+    const r = mk(opt.seed + (opt.initScore | 0) * 7);
     return base(el, '🎨 Színkáosz', opt, api => {
       let order = [0, 1, 2, 3], task;
+      api.tap(b => { if (api.locked) return; if (+b.dataset.i === task.answer) { api.good(); next(); } else { api.bad(5, 300); } });
       function next() {
         const t = api.elapsed();
         const stage = t < 15 ? 1 : t < 35 ? 2 : 3;
@@ -61,10 +74,7 @@
       function draw() {
         api.body.innerHTML = `<div class="prompt" style="font-size:20px;color:var(--gold)">${task.hint}</div><div class="prompt">${task.prompt}</div>
           <div class="mgbtns">${order.map(i => `<button data-i="${i}" style="background:${COLS[i].h}"></button>`).join('')}</div>`;
-        api.body.querySelectorAll('button').forEach(b => b.onpointerdown = () => {
-          if (api.locked) return;
-          if (+b.dataset.i === task.answer) { api.good(); next(); } else { api.bad(5, 300); }
-        });
+        api.shown();
       }
       next();
     });
@@ -73,18 +83,18 @@
   // ---------- 2. Hibás szállítmány ----------
   const PAIRS = [['B', '8'], ['O', 'Q'], ['E', 'F'], ['M', 'N'], ['6', '9'], ['b', 'd'], ['p', 'q'], ['C', 'G'], ['V', 'U'], ['3', '8'], ['S', '5'], ['Z', '2'], ['◐', '◑'], ['▲', '▶']];
   function szallitmany(el, opt) {
-    const r = mk(opt.seed + 1);
+    const r = mk(opt.seed + 1 + (opt.initScore | 0) * 7);
     return base(el, '📦 Hibás szállítmány', opt, api => {
-      let found = 0;
+      let found = Math.floor(api.init / 10), oddIdx = -1;
+      // kis kijelzőn (keskeny vagy fekve alacsony) legfeljebb 5×5, hogy a célok ne zsugorodjanak túl kicsire
+      const cap = Math.min(innerWidth, innerHeight) < 400 ? 5 : 6;
+      api.tap(b => { if (api.locked) return; if (+b.dataset.i === oddIdx) { found++; api.good(); next(); } else api.bad(5, 400); });
       function next() {
-        const n = found < 3 ? 3 : found < 8 ? 4 : found < 14 ? 5 : 6;
+        const n = Math.min(cap, found < 3 ? 3 : found < 8 ? 4 : found < 14 ? 5 : 6);
         const pair = r.pick(PAIRS), flip = r() < .5, common = flip ? pair[1] : pair[0], odd = flip ? pair[0] : pair[1];
-        const oddIdx = r.int(0, n * n - 1);
+        oddIdx = r.int(0, n * n - 1);
         api.body.innerHTML = `<p class="center muted">Melyik más? (${n}×${n})</p><div class="oddgrid" style="grid-template-columns:repeat(${n},1fr)">${Array.from({ length: n * n }, (_, i) => `<button data-i="${i}" style="font-size:${n >= 6 ? 26 : n === 5 ? 28 : 32}px">${i === oddIdx ? odd : common}</button>`).join('')}</div>`;
-        api.body.querySelectorAll('button').forEach(b => b.onpointerdown = () => {
-          if (api.locked) return;
-          if (+b.dataset.i === oddIdx) { found++; api.good(); next(); } else api.bad(5, 400);
-        });
+        api.shown();
       }
       next();
     });
@@ -92,17 +102,18 @@
 
   // ---------- 3. Királyi futár ----------
   function futar(el, opt) {
-    const r = mk(opt.seed + 2);
+    const r = mk(opt.seed + 2 + (opt.initScore | 0) * 7);
     return base(el, '🐎 Királyi futár', opt, api => {
-      let len = 3, fails = 0, path = [], pos = 0, showing = false;
+      let len = Math.min(9, 3 + Math.floor(api.init / 60)), fails = 0, path = [], pos = 0, showing = false, note = '';
+      api.tap(b => tap(+b.dataset.i));
       function newPath() {
         path = []; let cur = r.int(0, 15);
         while (path.length < len) { path.push(cur); const nb = [cur - 4, cur + 4, cur % 4 ? cur - 1 : -1, cur % 4 < 3 ? cur + 1 : -1].filter(x => x >= 0 && x < 16 && !path.includes(x)); cur = nb.length ? r.pick(nb) : r.int(0, 15); if (path.includes(cur)) cur = [...Array(16).keys()].find(x => !path.includes(x)); }
         pos = 0; show();
       }
-      function grid(cls = {}) {
-        api.body.innerHTML = `<p class="center muted">${showing ? 'Jegyezd meg az útvonalat!' : 'Érintsd vissza sorrendben!'} (${len} mező)</p><div class="pathgrid">${Array.from({ length: 16 }, (_, i) => `<button data-i="${i}" class="${cls[i]?.c || ''}">${cls[i]?.t || ''}</button>`).join('')}</div>`;
-        api.body.querySelectorAll('button').forEach(b => b.onpointerdown = () => tap(+b.dataset.i));
+      function grid(cls = {}, msg) {
+        api.body.innerHTML = `<p class="center muted">${msg || (showing ? 'Jegyezd meg az útvonalat!' : 'Érintsd vissza sorrendben!')} (${len} mező)</p><div class="pathgrid">${Array.from({ length: 16 }, (_, i) => `<button data-i="${i}" class="${cls[i]?.c || ''}">${cls[i]?.t || ''}</button>`).join('')}</div>`;
+        if (!showing) api.shown();
       }
       function show() {
         showing = true; let k = 0; const step = Math.max(550, 800 - (len - 3) * 50);
@@ -113,7 +124,12 @@
         if (showing || api.locked) return;
         if (i === path[pos]) { pos++; const cls = {}; path.slice(0, pos).forEach((x, j) => cls[x] = { c: 'ok', t: j + 1 }); grid(cls);
           if (pos === path.length) { showing = true; api.good(len * 10); fails = 0; len = Math.min(9, len + 1); api.after(400, newPath); } }
-        else { showing = true; api.bad(5, 600); fails++; if (fails >= 2) { len = Math.max(3, len - 1); fails = 0; } api.after(600, newPath); }
+        else {   // hiba: megmutatjuk, melyik mező jött volna, aztán UGYANAZT az útvonalat még egyszer; második hibánál rövidebb új jön
+          showing = true; api.bad(5, 600); fails++;
+          const cls = {}; path.slice(0, pos).forEach((x, j) => cls[x] = { c: 'ok', t: j + 1 }); cls[path[pos]] = { c: 'want', t: pos + 1 };
+          if (fails >= 2) { len = Math.max(3, len - 1); fails = 0; grid(cls, 'Ez jött volna. Rövidebb útvonal jön!'); api.after(1300, newPath); }
+          else { grid(cls, 'Ez jött volna. Még egyszer megmutatom!'); api.after(1300, () => { pos = 0; show(); }); }
+        }
       }
       newPath();
     });
@@ -124,8 +140,8 @@
   // (így a folyamatos nyomkodás nem éri meg). A zöld sáv csak sikeres ütés után költözik, és a gyorsulás mérsékelt.
   function kovacs(el, opt) {
     return base(el, '🔨 Kovácsmester', opt, api => {
-      let hits = 0, phase0 = performance.now(), period = 1700, green = 0.18, center = .5, lockedUntil = 0, raf;
-      const r = mk(opt.seed + 3);
+      let hits = Math.floor(api.init / 10), phase0 = performance.now(), period = 1700, green = 0.18, center = .5, lockedUntil = 0, raf;
+      const r = mk(opt.seed + 3 + (opt.initScore | 0) * 7);
       api.body.innerHTML = `<p class="center" style="font-size:19px;margin:4px 0 10px">Üss, amikor a <b style="color:#4caf50">fehér mutató</b> a <b style="color:#4caf50">ZÖLD</b> sávban van!</p>
         <div class="forge"><div class="y"></div><div class="g"></div><div class="ptr"></div></div>
         <button class="big primary" style="height:140px;font-size:34px">🔨 ÜTÉS!</button><p class="center" id="kres" style="font-size:22px;font-weight:800;min-height:30px">&nbsp;</p>
@@ -139,7 +155,7 @@
         if (lk) btn.textContent = '⏳ ' + ((lockedUntil - t) / 1000).toFixed(1) + ' mp'; else if (btn.textContent !== '🔨 ÜTÉS!') btn.textContent = '🔨 ÜTÉS!';
         raf = requestAnimationFrame(loop);
       }
-      layout(); loop();
+      period = Math.max(950, 1700 - hits * 25); green = Math.max(.10, .18 - hits * .003); layout(); loop();
       btn.onpointerdown = () => {
         const t = performance.now(); if (t < lockedUntil || api.locked) return;
         const x = pos(t), d = Math.abs(x - center);

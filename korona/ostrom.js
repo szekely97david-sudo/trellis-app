@@ -47,7 +47,10 @@
         const ring = u.own === 'def' ? '#ffffff' : u.own === 'ai' ? '#111111' : (opt.hexOf ? opt.hexOf(u.own) : '#e53935');
         const lw = u.own === 'def' || u.own === 'ai' ? 2.5 : 4.5;
         const shape = u.t === 'a' ? `<circle r="9" fill="${ARCH}" stroke="${ring}" stroke-width="${lw}"/>` : `<rect x="-9" y="-9" width="18" height="18" rx="3" fill="${SWORD}" stroke="${ring}" stroke-width="${lw}"/>`;
-        return `<g class="u ${cls}" style="transform:translate(${x}px,${y}px);${extra}">${shape}</g>`;
+        // játékos katonája: a gazdája kezdőbetűje is rajta van (ne csak a karika színe különböztesse meg)
+        const ini = u.own !== 'def' && u.own !== 'ai' && opt.initOf ? opt.initOf(u.own) : '';
+        const lab = ini ? `<text y="4.5" text-anchor="middle" font-size="12" font-weight="900" fill="#111" stroke="#fff" stroke-width="2.5" paint-order="stroke">${ini}</text>` : '';
+        return `<g class="u ${cls}" style="transform:translate(${x}px,${y}px);${extra}">${shape}${lab}</g>`;
       };
       // védők a falon belül
       U.def.forEach((u, i) => {
