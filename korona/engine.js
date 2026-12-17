@@ -13,7 +13,7 @@
     vpStealPerHuman: 1,
     lootCapRatio: 0.75,
     interestRate: 1.0, interestCap: 300, goldCap: null,    // kamat: a megmaradt arany +100%-a, körönként legfeljebb +300 G
-    maxSendPerPlayer: 6,
+    maxSendPerPlayer: 999,          // 2026-12-16: nincs személyes plafon, az egész barakk mehet
     pvpFromRound: 2, scFromRound: 2,   // 1. kör tanulókör
     incomingCapByTier: [5, 8, 10, 14],   // B4
     tierThresholds: [300, 600, 1000],    // B2: vagyon = arany + 50/katona
@@ -233,7 +233,9 @@
     }
     const humBySide = {};
     for (const p of players) {
-      const cap = cfg.incomingCapByTier[mods.tiers?.[p.id] ?? tier(p, cfg)];
+      // a plafon csak az összefogás ellen véd: aki egyedül támad, annak a teljes serege bejut (a legnagyobb egy-játékos csapat mindig befér)
+      const per = {}; incoming[p.id].forEach(u => per[u.owner] = (per[u.owner] || 0) + 1);
+      const cap = Math.max(cfg.incomingCapByTier[mods.tiers?.[p.id] ?? tier(p, cfg)], ...Object.values(per), 0);
       const order = r.shuffle(incoming[p.id]);
       const accepted = order.slice(0, cap), rejected = order.slice(cap);
       for (const u of rejected) { // hazatér a tartalék oldalra védeni

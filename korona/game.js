@@ -124,6 +124,7 @@
       this.seed = opts.seed ?? (Math.random() * 2 ** 31) | 0;
       this.r = E.makeRng(this.seed);
       this.onChange = opts.onChange || (() => {});
+      this.hasClip = opts.hasClip || null;   // (id) => van-e ilyen felvett hangfájl; a tablet adja meg (nevek)
       this.G = { phase: 'lobby', round: 0, maxRounds: 4, bonusAsked: false, deadline: null, players: [], narr: { seq: 0, text: '', parts: [] }, ann: [], history: [], seen: {}, help: null, brief: false, introStep: 0 };
       this.R = null;
       this.narrSeq = 0;
@@ -413,7 +414,7 @@
         case 'treasury_result': break;
         case 'council': this.enterCouncil(); break;
         case 'vegvar': G.brief = true; this.setupVegvar(); this.narrate('vegvar'); break;
-        case 'vegvar_result': this.narrate('vegvar_result', [{ say: this.vvSpeech() }]); break;
+        case 'vegvar_result': this.narrate('vegvar_result', this.vvSpeech()); break;
         case 'planning': {
 
           R.tiers = {}; this.active().forEach(p => R.tiers[p.id] = E.tier(p, this.cfg));
@@ -434,7 +435,7 @@
         case 'draw': {
           const mg = this.r.pick(Object.keys(MG)), duel = this.r.pick(Object.keys(DUELS));
           G.bonusPlan = { mg, duel, ev: 'treasury' };
-          this.say(`Sorsolás! A ráadáskör minijátéka a ${MG[mg].name}, a párbaj pedig a ${DUELS[duel].name} lesz. Utána még egyszer kinyílik a királyi kincstár!`);
+          this.say([HELP.SPOKEN['draw_mg_' + mg], HELP.SPOKEN['draw_du_' + duel]]);
           break; }
         case 'final': this.finalize(); break;
       }
@@ -517,11 +518,12 @@
         const c = this.cardDef(o);
         if (this.P(id).gold < c.cost) { o.accept = false; continue; }   // az előző lapok után már nincs rá pénze
         this.P(id).gold -= c.cost;
-        eff.push(this.applyCard(o, c));
+        const e = this.applyCard(o, c);
+        if (e) { const cl = HELP.SPOKEN['ce_' + c.id]; e.parts = cl ? [...(o.target ? this.nameP(this.name(o.target)) : []), cl] : []; eff.push(e); }
       }
       R.effects = eff.filter(Boolean);
       if (G.round < this.cfg.scFromRound) { this.setDeadline(0.1); return; }
-      if (R.effects.length) { G.help = 'council'; this.say([HELP.PHASE.council.first, ...R.effects.map(e => ({ say: e.say }))]); }
+      if (R.effects.length) { G.help = 'council'; this.say([HELP.PHASE.council.first, ...R.effects.flatMap(e => e.parts || [])]); }
       else { G.help = 'council_quiet'; this.say([HELP.PHASE.council_quiet.first, ...this.quipPart('council_quiet')]); }
     }
     applyCard(o, c) {
@@ -582,15 +584,15 @@
       this.enter('vegvar_result');
     }
     vvSpeech() {
-      const V = this.R.vv, r = V.result; if (!r) return '';
-      const nm = pi => this.P(V.ids[pi])?.name || '?', w = r.order[0], lines = [`A Végvári csata győztese: ${nm(w)}, ${r.hp[w]} hadiponttal!`];
+      const V = this.R.vv, r = V.result; if (!r) return [];
+      const nm = pi => this.P(V.ids[pi])?.name || '?', w = r.order[0], lines = this.nameOk(nm(w)) ? [HELP.SPOKEN.vvWin, ...this.nameP(nm(w))] : [];
       const cand = [];
       if (r.keepKing >= 0) cand.push(['vvKeep', nm(r.keepKing)]);
       if (r.keepFlips >= 4) cand.push(['vvFlips', '']);
       const big = r.order.slice(0, 3).find(pi => V.players[pi].start >= 28); if (big != null) cand.push(['vvComeback', nm(big)]);
       const raider = r.raids.indexOf(Math.max(...r.raids)); if (r.raids[raider] > 0) cand.push(['vvRaid', nm(raider)]);
-      if (cand.length) { const [cat, n] = this.r.pick(cand); const q = this.quip(cat, n); if (q) lines.push(q); }
-      return lines.join(' ');
+      if (cand.length) { const [cat, n] = this.r.pick(cand); const q = this.quip(cat, n); if (q) lines.push(...q.parts); }
+      return lines;
     }
     duelBots() { const D = this.R.duel; return D.pairs.map(pr => pr.map(id => id === 'lovag' ? .45 : (this.P(id)?.isBot ? this.P(id).skill : null))); }
     duelNext() { const D = this.R.duel; if (D.running) return; return this.advance(); }
@@ -642,7 +644,7 @@
       const most = maxGain > 0 ? this.active().filter(p => R.ctx[p.id].tr.gain === maxGain).map(p => p.id) : [];
       this.scoreTips([first, most]);
       const stuck = this.active().filter(p => R.ctx[p.id].tr.stuck).map(p => p.name);
-      this.say([tr.allOut ? HELP.OUTCOME.tr_allout : tr.manual ? { say: `A játékvezető bezárta a kincstárat. Aki bent maradt, most nem kap semmit: ${this.listHu(stuck)}.` } : HELP.OUTCOME.tr_closed,
+      this.say([tr.allOut ? HELP.OUTCOME.tr_allout : tr.manual ? HELP.SPOKEN.trManual : HELP.OUTCOME.tr_closed,
         ...(tr.manual ? [] : this.quipPart(tr.allOut ? 'tr_allout' : 'tr_closed'))]);
       this.enter('treasury_result');
     }
@@ -749,10 +751,19 @@
       if (intro && (R.quipIntro || this.r() > .45)) return null;   // fáziskezdésnél körönként legfeljebb egy, kb. 45%-os eséllyel
       const used = G.usedQuips || (G.usedQuips = {}), list = (QUIPS[cat] || []).map((t, i) => [cat + i, t]).filter(([id]) => !used[id]);
       if (!list.length) return null;
-      const [id, t] = this.r.pick(list); used[id] = 1; R.quipN++; if (intro) R.quipIntro = 1;
-      return t.replace(/\{n\}/g, n || '');
+      const [id, t] = this.r.pick(list);
+      const named = t.includes('{n}'); if (named && !this.nameOk(n)) return null;   // a név nincs felvéve: inkább nincs poén, mint idegen hang
+      used[id] = 1; R.quipN++; if (intro) R.quipIntro = 1;
+      // a felvett poén a név NÉLKÜLI rész (q_<fajta><sorszám>.mp3), a név előtte külön fájl
+      const rest = t.replace('{n}', '').replace(/^[\s,]+/, '');
+      return { t: t.replace(/\{n\}/g, n || ''), parts: [...(named ? this.nameP(n) : []), { id: 'q_' + id, say: rest }] };
     }
-    quipPart(cat) { const q = this.quip(cat, null, true); return q ? [{ say: q }] : []; }
+    quipPart(cat) { const q = this.quip(cat, null, true); return q ? q.parts : []; }
+    // név hangfájlja: hang/nev_<ékezet nélkül>.mp3 (az eszkozok/hang_keszites.py ugyanígy nevezi el)
+    nameId(n) { return 'nev_' + String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''); }
+    nameOk(n) { return !!n && (!this.hasClip || this.hasClip(this.nameId(n))); }
+    nameP(n) { return this.nameOk(n) ? [{ id: this.nameId(n), say: n }] : []; }
+    namesP(a) { const ok = a.filter(n => this.nameOk(n)), out = []; ok.forEach((n, i) => { if (i && i === ok.length - 1) out.push(HELP.SPOKEN.es); out.push(...this.nameP(n)); }); return out; }
     // névsor magyarul: „Anna”, „Anna és Béla”, „Anna, Béla és Csaba”
     listHu(a) { return a.length <= 1 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' és ' + a[a.length - 1]; }
     announceResults() {
@@ -770,7 +781,9 @@
       }
       const held = this.active().filter(p => res.results[p.id].noBreach).map(p => p.name);
       const fell = this.active().filter(p => !res.results[p.id].noBreach);
-      if (held.length) { const q = this.r() < .5 ? this.quip('held') : null; lines.push(`${L(held)} ${held.length > 1 ? 'megvédték a várukat' : 'megvédte a várát'}.${q ? ' ' + q : ''}`); }
+      const sp = [], S = HELP.SPOKEN;   // sp: ami elhangzik (felvett darabokból); lines: ami a képernyőn látszik
+      if (held.length) { const q = this.r() < .5 ? this.quip('held') : null; lines.push(`${L(held)} ${held.length > 1 ? 'megvédték a várukat' : 'megvédte a várát'}.${q ? ' ' + q.t : ''}`);
+        const hn = this.namesP(held); if (hn.length) sp.push(...hn, held.filter(n => this.nameOk(n)).length > 1 ? S.heldN : S.held1); if (q) sp.push(...q.parts); }
       for (const p of fell) {
         const rr = res.results[p.id];
         const robbers = res.announcements.filter(a => a.type === 'rob' && a.from === p.id && (a.gold > 0 || a.vp > 0));   // „0 aranyat rabolt” ne hangozzék el
@@ -779,6 +792,8 @@
         if (robbers.length) t += ', ' + robbers.map(a => `${this.name(a.by)} ${a.gold} aranyat${a.vp ? ` és ${a.vp} győzelmi pontot` : ''} rabolt tőle`).join(', ');
         if (aiLoot) t += `${robbers.length ? ', és ' : '. '}${robbers.length ? 'a' : 'A'} portyázó sereg ${aiLoot} aranyat vitt el`;
         lines.push(t + '.');
+        if (this.nameOk(p.name)) sp.push(...this.nameP(p.name), S.breached);
+        robbers.forEach(a => { if (this.nameOk(this.name(a.by))) sp.push(...this.nameP(this.name(a.by)), S.loot); });
       }
       // jóslatok: ki szenvedte el a legtöbb betörést?
       const maxB = Math.max(...this.active().map(p => res.results[p.id].breached));
@@ -788,17 +803,18 @@
         const rr = res.results[p.id], sp = R.finalPlans[p.id]?.sup; if (!sp) continue;
         let t = `${p.name} ${sp.a + sp.s} katonával támogatta ${this.name(sp.target)} várát`;
         t += rr.supKills ? `, és ${rr.supKills} támadót győztek le. Ez ${rr.supKills * this.cfg.vp.supportKill} győzelmi pontot ért.` : '.';
-        lines.push(t);
+        lines.push(t); if (this.nameOk(p.name)) sp.push(...this.nameP(p.name), S.support);
       }
-      for (const p of this.active()) { const n = res.results[p.id].supKilledN; if (n) lines.push(`${p.name} katonái ${n} segítő katonát győztek le a falon. Ez ${n * this.cfg.vp.killSupporter} győzelmi pontot ért.`); }
-      lines.push(...this.personalQuips(res, held));
+      for (const p of this.active()) { const n = res.results[p.id].supKilledN; if (n) { lines.push(`${p.name} katonái ${n} segítő katonát győztek le a falon. Ez ${n * this.cfg.vp.killSupporter} győzelmi pontot ért.`); if (this.nameOk(p.name)) sp.push(...this.nameP(p.name), S.supKill); } }
+      const pq = this.personalQuips(res, held); lines.push(...pq.map(q => q.t)); pq.forEach(q => sp.push(...q.parts));
       const done = this.active().filter(p => R.missionResults[p.id]?.ok);
-      if (done.length) lines.push(`Küldetést teljesített: ${L(done.map(p => p.name))}.`);
+      if (done.length) { lines.push(`Küldetést teljesített: ${L(done.map(p => p.name))}.`); const dn = this.namesP(done.map(p => p.name)); if (dn.length) sp.push(S.mission, ...dn); }
       const rk = this.ranks(); const lead = this.active().filter(p => rk[p.id] === 1);
       lines.push(`Az élen: ${L(lead.map(p => p.name))}, ${lead[0].vp} győzelmi ponttal.`);
+      { const ln = this.namesP(lead.map(p => p.name)); if (ln.length) sp.push(S.lead, ...ln); }
       G.ann = lines;
       G.history.push({ round: G.round, lines, robs: res.announcements.filter(a => a.type === 'rob') });
-      this.say([HELP.PHASE.results.first, { say: lines.join(' ') }]);
+      this.say([HELP.PHASE.results.first, ...sp]);
     }
     // a narrátor kicsit „személyeskedik”: körönként legfeljebb 2 baráti beszólás, névvel
     personalQuips(res, held) {
@@ -832,7 +848,8 @@
         best(p => p.stats.bestExit, 'Legvakmerőbb kincstári kiszálló', ' G'), best(p => p.missionsDone.length, 'Legtöbb teljesített küldetés', ''),
         best(p => p.stats.held, 'Bevehetetlen vár (legtöbb megvédett ostrom)', ' kör')].filter(Boolean);
       const w = order.filter(p => p.vp === order[0].vp && p.gold === order[0].gold);
-      this.say([HELP.PHASE.final.first, { say: `Minden megmaradt várpont ${this.cfg.vp.hp}, minden katona ${this.cfg.vp.soldier}, és minden ${this.cfg.goldVpUnit} arany ${this.cfg.goldVpEach} győzelmi pontot ért. ${w.length > 1 ? 'A korona győztesei' : 'A korona győztese'}: ${this.listHu(w.map(p => p.name))}, ${order[0].vp} győzelmi ponttal! Szívből gratulálunk!` }]);
+      const wn = this.namesP(w.map(p => p.name)), S = HELP.SPOKEN;
+      this.say([HELP.PHASE.final.first, S.finalRule, ...(wn.length ? [w.length > 1 ? S.winN : S.win1, ...wn] : []), S.congrats]);
     }
 
     // ---------- botok ----------

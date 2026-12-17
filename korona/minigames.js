@@ -65,14 +65,15 @@
         else {
           let ink = r.int(0, 3); if (ink === target) ink = (ink + 1 + r.int(0, 2)) % 4;
           const byMeaning = r() < .5;
-          task = { prompt: `<span style="color:${COLS[ink].h};font-size:46px">${COLS[target].n}</span>`, answer: byMeaning ? target : ink,
-                   hint: byMeaning ? '📖 A FELIRAT JELENTÉSE' : '🎨 A BETŰ SZÍNE' };
+          // a feladat és a szó egy sorban: a szemnek nem kell ugrálnia a felirat és a szó között
+          task = { prompt: `<span style="color:var(--gold);font-size:22px;vertical-align:middle">${byMeaning ? '📖 Jelentése:' : '🎨 Betű színe:'}</span> <span style="color:${COLS[ink].h};font-size:44px;vertical-align:middle">${COLS[target].n}</span>`,
+                   answer: byMeaning ? target : ink, hint: '' };
         }
         if (stage === 3) order = r.shuffle(order);
         draw();
       }
       function draw() {
-        api.body.innerHTML = `<div class="prompt" style="font-size:20px;color:var(--gold)">${task.hint}</div><div class="prompt">${task.prompt}</div>
+        api.body.innerHTML = `<div class="prompt" style="white-space:nowrap">${task.prompt}</div>
           <div class="mgbtns">${order.map(i => `<button data-i="${i}" style="background:${COLS[i].h}"></button>`).join('')}</div>`;
         api.shown();
       }

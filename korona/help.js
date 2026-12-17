@@ -1,6 +1,6 @@
 /* A KORONA ÁRA — narráció és súgó.
-   Minden narrátorszöveg ÁLLANDÓ (nincs benne név vagy szám a játékból), ezért felvehető emberi hangon:
-   a tablet a hang/<id>.mp3 fájlt játssza le, ha van; ha nincs, a böngésző felolvassa a szöveget.
+   Minden narrátorszöveg ÁLLANDÓ (nincs benne név vagy szám a játékból), ezért előre fel van véve:
+   a tablet a hang/<id>.mp3 fájlt játssza le; ha nincs, NEM olvassa fel gépi hangon (a szöveg a képernyőn van).
    A változó adatok (ki mennyit, ki kivel párbajozik…) a tablet képernyőjén látszanak.
    Szóhasználat: „játékvezető” (aki a tabletet kezeli), „arany”, „várpont” (szív), „győzelmi pont” (csillag),
    „támadó”. Egy szöveg lehetőleg legfeljebb ~30 mp felolvasva.
@@ -78,7 +78,7 @@
       first: { id: 'plan_1', say: 'Haditervezés! Most nincs óra, nyugodtan gondolkodhattok. A telefon tetején látjátok a barakkot: itt gyűlik minden katonátok, az életben maradtak és az újak is. Első lépés a vásárlás: a megvett katona a barakkba kerül. Második lépés: a barakkból osszátok szét a katonákat a vár négy oldalára, és építsetek falat, ha akartok. Ne hagyjatok üres oldalt, mert nem tudni, honnan jönnek a támadók! Ha marad katona a barakkban, a végén a játék egyenletesen kiteszi őket. Ha végeztetek, nyomjátok meg a Kész gombot.' },
       short: null },
     planning2: { title: 'Haditervezés — támadhattok is!', icon: '⚔️',
-      todo: ['1. Vásárlás → a barakkba.', '2. Vár és fal: a barakkból a 4 oldalra.', '3. Támadás: a barakkból legfeljebb 6 katona egy ellenfél várára. Támogatás: legfeljebb 6 katona egy másik várba, védeni.', 'Ha kész vagy, nyomd meg a „Kész” gombot.'],
+      todo: ['1. Vásárlás → a barakkba.', '2. Vár és fal: a barakkból a 4 oldalra.', '3. Támadás: a barakkból bármennyi katona egy ellenfél várára. Támogatás: katonák egy másik várba, védeni.', 'Ha kész vagy, nyomd meg a „Kész” gombot.'],
       why: 'Bejutott katonánként 100 arany és ⭐. Támogatóként minden legyőzött játékos-katona +5 ⭐. De aki elmegy, az otthon nem véd.',
       first: { id: 'plan_2', say: 'Haditervezés, és mostantól egymást is megtámadhatjátok! A telefonon a Támadás résznél választhattok egy ellenfelet, és legfeljebb hat katonát küldhettek rá a barakkból. Ha bejutnak, fejenként száz aranyat és egy pontot rabolnak, és a sikeres támadásért külön győzelmi pont is jár. Ugyanitt segítséget is küldhettek egy másik várba: ha a katonáitok ott más játékosok támadóit verik vissza, mindegyikért öt győzelmi pontot kaptok. Vigyázzatok: aki elmegy, otthon nem véd! Az ostromig titok, ki kit támad. Szövetkezni szabad, de garancia nincs!' },
       short: { id: 'plan_3', say: 'Haditervezés! Vásároljatok, védjétek a négy oldalt, és ha mertek, támadjatok. Ha végeztetek, nyomjátok meg a Kész gombot.' } },
@@ -134,5 +134,51 @@
     { id: 'siege_s3', say: 'Harmadik lépés: betörés! Amelyik támadó még talpon maradt, bejut a várba. Minden betörő egy várpontot visz, és aranyat rabol. Akinél senki nem jutott be, az tíz győzelmi pontot kap!' },
   ];
 
-  root.KoronaHelp = { INTRO, PHASE, OUTCOME, BRIEF_START, SIEGE_STEP };
+  // ---------- változó narráció ELŐRE FELVETT darabokból (2026-12-16) ----------
+  // Minden egy hangon szól: a böngésző gépi hangja SOHA nem olvas fel. A nevek külön hangfájlok (hang/nev_<név>.mp3,
+  // az eszkozok/nevek.txt listából + a gépi játékosok nevei); ha egy név nincs felvéve, a hozzá tartozó mondat kimarad.
+  // Számot nem mondunk ki: a pontos számok a tablet képernyőjén látszanak. A poénok (game.js QUIPS) is külön fájlok: q_<fajta><sorszám>.
+  const SPOKEN = {
+    es: { id: 'w_es', say: 'és' },
+    held1: { id: 'r_held1', say: 'megvédte a várát.' },
+    heldN: { id: 'r_heldN', say: 'megvédték a várukat.' },
+    breached: { id: 'r_breached', say: 'várába betörtek az ellenségek.' },
+    loot: { id: 'r_loot', say: 'zsákmánnyal tért haza.' },
+    support: { id: 'r_support', say: 'katonái egy szomszéd várát védték.' },
+    supKill: { id: 'r_supkill', say: 'katonái a falon segítő katonákat is legyőztek.' },
+    mission: { id: 'r_mission', say: 'Küldetést teljesített:' },
+    lead: { id: 'r_lead', say: 'Az élen áll:' },
+    trManual: { id: 'tr_manual', say: 'A játékvezető bezárta a kincstárat. Aki bent maradt, most nem kap semmit.' },
+    finalRule: { id: 'f_rule', say: 'Minden megmaradt várpont öt, minden katona kettő, és minden huszonöt arany tíz győzelmi pontot ért.' },
+    win1: { id: 'f_win1', say: 'A korona győztese:' },
+    winN: { id: 'f_winN', say: 'A korona győztesei:' },
+    congrats: { id: 'f_congrats', say: 'Szívből gratulálunk!' },
+    vvWin: { id: 'vv_win', say: 'A Végvári csata győztese:' },
+    // Árnyéktanács-lapok (a célzottaknál előbb elhangzik a név, mint megszólítás)
+    ce_wealthTax: { id: 'ce_wealthTax', say: 'Rendkívüli vagyonadó! Mindenki aranyat veszít, az élen állók többet.' },
+    ce_plague: { id: 'ce_plague', say: 'Fekete járvány! Mindenki elveszíti a katonái felét, az élen álló pedig a kétharmadát.' },
+    ce_fire: { id: 'ce_fire', say: 'Tűzvész! Minden fal meggyengült: a kőfalból fakerítés lett, a fakerítés pedig leégett.' },
+    ce_strike: { id: 'ce_strike', say: 'Kovácssztrájk! Ebben a körben minden katona húsz arannyal drágább.' },
+    ce_famine: { id: 'ce_famine', say: 'Éhínség! Mindenki katonánként tíz aranyat veszít.' },
+    ce_invasion: { id: 'ce_invasion', say: 'Invázió! Minden várra a szokásosnál több támadó érkezik.' },
+    ce_bandits: { id: 'ce_bandits', say: 'Rablóbandák indultak a várad felé: most másfélszer annyi támadó jön rád!' },
+    ce_sabotage: { id: 'ce_sabotage', say: 'Szabotőrök rongálták meg a faladat!' },
+    ce_fine: { id: 'ce_fine', say: 'Pénzbírság sújtotta a kincstáradat!' },
+    ce_gates: { id: 'ce_gates', say: 'Zárt kapuk! Ebben a körben nem küldhetsz ki katonát: se támadni, se segíteni.' },
+    ce_embargo: { id: 'ce_embargo', say: 'Embargó! Ebben a körben legfeljebb három katonát vehetsz.' },
+    ce_halfWalls: { id: 'ce_halfWalls', say: 'Féláras falak! Ebben a körben minden fal fél áron épül.' },
+    ce_feast: { id: 'ce_feast', say: 'Fosztogatók ünnepe! A bejutott katonák több zsákmányt visznek.' },
+    ce_mercy: { id: 'ce_mercy', say: 'Királyi kegyelem! Mindenki visszakap két várpontot.' },
+    // ráadáskör-sorsolás
+    draw_mg_szinkaosz: { id: 'draw_mg_szinkaosz', say: 'Sorsolás! A ráadáskör minijátéka a Színkáosz.' },
+    draw_mg_szallitmany: { id: 'draw_mg_szallitmany', say: 'Sorsolás! A ráadáskör minijátéka a Hibás szállítmány.' },
+    draw_mg_futar: { id: 'draw_mg_futar', say: 'Sorsolás! A ráadáskör minijátéka a Királyi futár.' },
+    draw_mg_kovacs: { id: 'draw_mg_kovacs', say: 'Sorsolás! A ráadáskör minijátéka a Kovácsmester.' },
+    draw_du_hoki: { id: 'draw_du_hoki', say: 'A párbaj pedig a léghoki lesz. Utána még egyszer kinyílik a királyi kincstár!' },
+    draw_du_kupa: { id: 'draw_du_kupa', say: 'A párbaj pedig a flipperes kupadobás lesz. Utána még egyszer kinyílik a királyi kincstár!' },
+    draw_du_foci: { id: 'draw_du_foci', say: 'A párbaj pedig a foci lesz. Utána még egyszer kinyílik a királyi kincstár!' },
+    draw_du_golf: { id: 'draw_du_golf', say: 'A párbaj pedig a golf lesz. Utána még egyszer kinyílik a királyi kincstár!' },
+  };
+
+  root.KoronaHelp = { INTRO, PHASE, OUTCOME, BRIEF_START, SIEGE_STEP, SPOKEN };
 })(typeof window !== 'undefined' ? window : globalThis);

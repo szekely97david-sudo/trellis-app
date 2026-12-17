@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>A Korona Ára — Tábla</title><link rel="stylesheet" href="style.css?v=20261216b"><link rel="manifest" href="tablo.webmanifest"><link rel="apple-touch-icon" href="ikon-192.png">
+<title>A Korona Ára — Tábla</title><link rel="stylesheet" href="style.css?v=20261216c"><link rel="manifest" href="tablo.webmanifest"><link rel="apple-touch-icon" href="ikon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0c121b"></head>
 <body class="tablopage">
 <div class="rotatehint"><div style="font-size:90px">🔄</div>Fordítsd el a tabletet fekvő helyzetbe.</div>
@@ -27,7 +27,7 @@
   </div>
   <div class="board" id="board"></div>
 </div>
-<script src="engine.js?v=20261216b"></script><script src="abrak.js?v=20261216b"></script><script src="help.js?v=20261216b"></script><script src="vegvar.js?v=20261216b"></script><script src="game.js?v=20261216b"></script><script src="firebase-config.js?v=20261216b"></script><script src="net.js?v=20261216b"></script><script src="qr.js?v=20261216b"></script><script src="parbaj.js?v=20261216b"></script><script src="kozvetlen.js?v=20261216b"></script><script src="ostrom.js?v=20261216b"></script>
+<script src="engine.js?v=20261216c"></script><script src="abrak.js?v=20261216c"></script><script src="help.js?v=20261216c"></script><script src="vegvar.js?v=20261216c"></script><script src="game.js?v=20261216c"></script><script src="firebase-config.js?v=20261216c"></script><script src="net.js?v=20261216c"></script><script src="qr.js?v=20261216c"></script><script src="parbaj.js?v=20261216c"></script><script src="kozvetlen.js?v=20261216c"></script><script src="ostrom.js?v=20261216c"></script>
 <script>
 'use strict';
 const qs = new URLSearchParams(location.search);
@@ -42,9 +42,9 @@ const C = Korona.COLORS, SIDES = Korona.SIDES, SHORT = ['É', 'K', 'D', 'Ny'];
 // mentett játék folytatása (a tablet frissítése után)
 let gm = null;
 let ctest = null, directOn = (() => { try { return localStorage.getItem('korona-direct') !== '0'; } catch (e) { return true; } })();   // kapcsolatpróba, közvetlen kapcsolat (lent)
-try { const s = localStorage.getItem(SAVE); if (s) gm = Korona.GameMaster.restore(s, { onChange: publish }); } catch (e) { console.warn('Mentés nem tölthető', e); }
+try { const s = localStorage.getItem(SAVE); if (s) gm = Korona.GameMaster.restore(s, { onChange: publish, hasClip: id => clipSet.has(id) }); } catch (e) { console.warn('Mentés nem tölthető', e); }
 const fresh = !gm;
-if (!gm) gm = new Korona.GameMaster({ speed, seed: qs.get('seed') ? +qs.get('seed') : undefined, onChange: publish });
+if (!gm) gm = new Korona.GameMaster({ speed, seed: qs.get('seed') ? +qs.get('seed') : undefined, onChange: publish, hasClip: id => clipSet.has(id) });
 let saveT = null;
 function publish() {
   const pub = gm.publicView(), priv = {}; pub.srvOff = net.serverOffset(); pub.direct = directOn;
@@ -143,7 +143,7 @@ function duelPaint() {
     const w = Math.round(Math.min((cv.parentElement.clientWidth || 200) - 16, maxH * W / H));
     if (w > 0 && cv.width !== w) { cv.width = w; cv.height = Math.round(w * H / W); cv.style.width = w + 'px'; }
     const sn = x.sim.snap(); x.vis = x.vis || {};
-    KoronaParbaj.draw(cv, D.game, sn, { now: Date.now(), me: null, seed: D.seed + pi * 7919, names: D.pairs[pi].map(nm), hex: D.pairs[pi].map(hx), prev: null, pending: 0, vis: x.vis });
+    KoronaParbaj.draw(cv, D.game, sn, { now: Date.now(), me: null, seed: D.seed + pi * 7919, names: D.pairs[pi].map(nm), hex: D.pairs[pi].map(hx), prev: null, pending: 0, vis: x.vis, corr: x.rewinds + x.fixes });
     const sc = document.getElementById('dsc' + pi), txt = Math.min(sn.sc[0], 5) + ' : ' + Math.min(sn.sc[1], 5); if (sc && sc.textContent !== txt) sc.textContent = txt;
     const rs = document.getElementById('dres' + pi), rt = x.sim.done ? '🏁 Vége' : ''; if (rs && rs.textContent !== rt) rs.textContent = rt;
   });
@@ -236,6 +236,13 @@ function ctestStart() {
 function ctestResult(token, a) { if (!ctest || a.id !== ctest.id) return; ctest.res[token] = a; ctestShow(); }
 function ctestClose() { ctest = null; document.getElementById('ctestOv')?.remove(); publish(); }
 function ctestToggle() { directOn = !directOn; localStorage.setItem('korona-direct', directOn ? '1' : '0'); publish(); ctestShow(); }
+// a böngésző által jelzett hálózat: Androidos Chrome-ban wifi / cellular; egy telefon hotspotjára kötve „Wi-Fi”-t mutat
+function netLbl(nt) {
+  if (!nt || !nt.type && !nt.eff) return '<span class="muted">nem tudni</span>';
+  const t = { wifi: '📶 Wi-Fi', cellular: '📱 Mobilnet', ethernet: '🔌 Kábel', none: '<span class="red">nincs net</span>', bluetooth: 'Bluetooth' }[nt.type] || (nt.type ? esc(nt.type) : '🌐 van net');
+  const slow = nt.eff === '2g' || nt.eff === 'slow-2g';
+  return t + (slow ? ' <span class="red">(lassú)</span>' : '');
+}
 function ctestShow() {
   if (!ctest) return;
   let ov = document.getElementById('ctestOv');
@@ -246,7 +253,7 @@ function ctestShow() {
     const srv = r ? (r.srv ? `<b class="${r.srv.med > 250 ? 'red' : r.srv.med > 150 ? 'gold' : 'green'}">${r.srv.med} ms</b>` : '<span class="red">nem érte el</span>') : wait;
     const dir = !r ? wait : !r.dir.length ? '<span class="muted">— (nincs párja)</span>' : r.dir.map(d => { const o = byTok(d.to);
       return d.ok ? `<b class="green">⚡ ${d.med} ms</b> <span class="muted">(${esc(o?.name || '?')}${d.loss > 5 ? `, ${d.loss}% elveszett` : ''})</span>` : `<span class="gold">✖ nem jött létre</span> <span class="muted">(${esc(o?.name || '?')})</span>`; }).join('<br>');
-    return `<tr><td style="border-left:8px solid ${C[p.color].hex}">${esc(p.name)}</td><td>${srv}</td><td>${dir}</td></tr>`;
+    return `<tr><td style="border-left:8px solid ${C[p.color].hex}">${esc(p.name)}</td><td>${r ? netLbl(r.nt) : wait}</td><td>${srv}</td><td>${dir}</td></tr>`;
   }).join('');
   const R = hum.map(p => ctest.res[p.token]).filter(Boolean), all = R.length === hum.length;
   const dirAll = R.flatMap(r => r.dir), dirOk = dirAll.length && dirAll.every(d => d.ok && d.p95 < 90 && d.loss <= 10), dirSome = dirAll.some(d => d.ok);
@@ -259,7 +266,10 @@ function ctestShow() {
     else verdict = `<p class="red" style="font-size:30px">⚠️ Lassú a net (${Math.round(srvMax)} ms).</p><p>A párbaj menni fog, de az ellenfél mozgása akadozhat. Tegyétek a telefonokat közelebb a hotspothoz, kapcsoljátok ki a letöltéseket, és mérjetek újra.</p>`;
   }
   ov.innerHTML = `<div class="ctbox"><h1>📶 Kapcsolatpróba</h1><p class="muted">Minden telefon megméri a szervert és a közvetlen kapcsolatot a párjával, közben mindenki egyszerre küld adatot, mint egy párbajban.</p>
-    <table class="cttab"><tr><th>Játékos</th><th>Szerver (oda-vissza)</th><th>Közvetlen kapcsolat</th></tr>${rows}</table>
+    <p style="font-size:18px;margin:6px 0">ℹ️ <b>Nem kell egy hálózaton lenni.</b> Minden eszköz az interneten át a közös játékszerverhez kapcsolódik — Wi-Fi-n vagy mobilneten, mindegy.
+    A tablet nem hotspot, hanem a játékvezető és a bíró. A közvetlen kapcsolat (⚡) csak gyorsítja a párbajt, ha két telefon látja egymást (pl. ugyanazon a hotspoton).</p>
+    <table class="cttab"><tr><th>Játékos</th><th>Hálózat</th><th>Szerver (oda-vissza)</th><th>Közvetlen kapcsolat</th></tr>
+    <tr><td style="border-left:8px solid #888">📺 Tablet</td><td>${netLbl(navigator.connection ? { type: navigator.connection.type || '', eff: navigator.connection.effectiveType || '' } : null)}</td><td colspan="2" class="muted">${navigator.onLine ? 'online' : '<span class="red">nincs internet</span>'}</td></tr>${rows}</table>
     <div class="ctverdict">${verdict}</div>
     <div class="row" style="justify-content:center;gap:14px;margin-top:14px"><button onclick="ctestToggle()">${directOn ? '⚡ Közvetlen kapcsolat: BE' : '☁️ Közvetlen kapcsolat: KI (csak szerver)'}</button>
     <button onclick="ctestStart()">🔁 Újra mérem</button><button class="primary" onclick="ctestClose()">✔ Kész</button></div></div>`;
@@ -333,8 +343,8 @@ async function playNarr(n) {
   for (const part of (n.parts && n.parts.length ? n.parts : [{ text: n.text }])) {
     if (tok !== narrTok) return;
     narrUi(part.text);
-    if (await clipOne(part.id, tok)) continue;
-    for (const s of sentences(part.text)) { if (tok !== narrTok) return; narrUi(s); await ttsOne(s, tok); }
+    // csak előre felvett hang szól (egy hangon az egész játék); ami nincs felvéve, az kimarad: a képernyőn úgyis látszik
+    await clipOne(part.id, tok);
   }
   if (tok === narrTok) { speaking = false; narrUi(); }
 }
@@ -504,7 +514,16 @@ ${v.phase === 'treasury_result' ? tipBox(v) : ''}`; break; }
 }
 // a tableten SOHA nincs görgetés: ha a tartalom nem fér ki, kicsinyítjük (a párbaj rajzai maguk igazodnak)
 var resPage = 0, resPageKey = '';   // az eredmény-lap száma (körönként elölről)
+// a „Most:” doboz és a lenti gombsor MINDIG kiférjen: ha a doboz túl magas, kicsinyedik (a színpadnak marad legalább ~30%)
+function fitHelp() {
+  const hb = document.getElementById('help'), main = hb && hb.parentElement; if (!hb || hb.style.display === 'none') return;
+  hb.style.zoom = 1;
+  const others = [...main.children].filter(e => e !== hb && e.id !== 'stage').reduce((a, e) => { const cs = getComputedStyle(e); return a + (cs.display === 'none' ? 0 : e.offsetHeight + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom)); }, 0);
+  const st = gm.G.phase === 'vegvar' ? .42 : .3, allow = main.clientHeight - others - 12 - main.clientHeight * st, need = hb.offsetHeight;
+  hb.style.zoom = need > allow && need > 0 ? Math.max(.4, allow / need).toFixed(3) : 1;
+}
 function fitStage() {
+  fitHelp();
   const st = document.getElementById('stage'), f = document.getElementById('stageFit');
   if ((gm.G.phase === 'duel' || gm.G.phase === 'vegvar') && !gm.G.brief) { f.style.zoom = 1; return; }
   f.style.zoom = 1;

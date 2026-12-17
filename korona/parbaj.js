@@ -424,17 +424,24 @@
     reset(); g.clearRect(0, 0, W, H);
     if (!s) { g.fillStyle = '#0b1020'; g.fillRect(0, 0, W, H); return; }
     const me = o.me ?? 0, t = Math.min(o.now, s.end);
-    /* Simítás: a legutóbbi állásból a sebességgel MOST-ra számolunk előre (nem a múltban rajzolunk, és nem áll meg a labda,
-       ha a következő csomag késik). Ha új állás jön, a különbséget nem ugorva, hanem néhány képkocka alatt dolgozzuk le. */
-    const V = o.vis; if (V) { const fdt = Math.max(0, (o.now - (V.last || o.now)) / 1000); V.last = o.now; V.decay = Math.exp(-fdt * 12); V.m = V.m || {}; }
+    /* Simítás (2026-12-16 javítva): a labda MINDIG a fizika szerinti helyén van — korábban a simítás minden mozgást
+       ~80 ms-mal késleltetett (aluláteresztő szűrő), ettől a pattanásnál „levágta a sarkot”, kanyarodott, és utána
+       „felgyorsult”, mint egy szélben libegő falevél. Most csak akkor simítunk, ha a meccs ténylegesen igazodott
+       (visszatekerés vagy a bíró javítása: o.corr változott): ilyenkor a régi pályán várt helyről ~0,1 mp alatt úszik át. */
+    const V = o.vis; if (V) { const fdt = Math.max(0, (o.now - (V.last || o.now)) / 1000); V.last = o.now; V.decay = Math.exp(-fdt * 18); V.m = V.m || {};
+      V.corr = o.corr != null && V.lastCorr != null && o.corr !== V.lastCorr; V.lastCorr = o.corr; }
     const dt = s.done ? 0 : clamp((t - s.t) / 1000, 0, .3);
     const sm = (id, x, y) => {
       if (!V) return [x, y];
       const e = V.m[id];
-      if (!e || hyp(x - e.px, y - e.py) > 160 || o.now - e.at > 400) { V.m[id] = { px: x, py: y, ex: 0, ey: 0, at: o.now }; return [x, y]; }
-      // a régi kirajzolt hely és az új előrejelzés közti eltérés lecseng
-      const ex = (e.px + e.ex - x) * V.decay, ey = (e.py + e.ey - y) * V.decay;
-      V.m[id] = { px: x, py: y, ex, ey, at: o.now }; return [x + ex, y + ey];
+      if (!e || hyp(x - e.px, y - e.py) > 160 || o.now - e.at > 400) { V.m[id] = { px: x, py: y, vx: 0, vy: 0, ex: 0, ey: 0, at: o.now }; return [x, y]; }
+      const d = (o.now - e.at) / 1000;
+      let ex = e.ex * V.decay, ey = e.ey * V.decay;
+      if (V.corr) { ex += e.px + e.vx * d - x; ey += e.py + e.vy * d - y; }     // a régi pálya szerinti hely és az új közti ugrás
+      if (hyp(ex, ey) > 120) ex = ey = 0;                                     // nagy eltérésnél inkább ugrik (pl. gól utáni középkezdés)
+      if (Math.abs(ex) < .2 && Math.abs(ey) < .2) ex = ey = 0;
+      const vx = d > 0 ? (x - e.px) / d : e.vx, vy = d > 0 ? (y - e.py) / d : e.vy;
+      V.m[id] = { px: x, py: y, vx: V.corr ? e.vx : vx, vy: V.corr ? e.vy : vy, ex, ey, at: o.now }; return [x + ex, y + ey];
     };
     ({ foci: drawFoci, hoki: drawHoki, kupa: drawKupa, golf: drawGolf })[game](g, s, dt, sm, o, t, me, W, H, reset);
     reset();

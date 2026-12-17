@@ -459,3 +459,8 @@ body.invv .topbar{display:none} body.invv #app{padding:0;max-width:none}
 .vvpcts{padding-bottom:0}.vvpcts button{min-height:52px;font-size:24px;line-height:1}.vvpcts button small{display:block;font-size:13px;font-weight:700}
 
 .vvtop .vvq{min-width:40px;height:40px;padding:0;border-radius:50%;font-size:20px;font-weight:900}   /* Végvári csata: szabályok (2026-12-16) */
+
+/* 2026-12-16 (3. próba): a lenti gombsor sosem szorulhat ki a képernyőről */
+.tablo .main>.hostbar,.tablo .main>.helpbox,.tablo .main>.narrcap{flex-shrink:0}
+
+.dover[hidden]{display:none}   /* a rejtett eredményréteg ne maradjon ott sötét sávként a pálya közepén */
