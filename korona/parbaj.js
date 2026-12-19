@@ -62,7 +62,7 @@
     { n: '❄️ Hó — messzire gurul', e: .3, fi: .05, roll: 45, top: '#f4f8ff', soil: '#90a4ae' }];
   // a lyuk helye, a sziget szélessége, magassága, domborzata és felszíne a lyuk sorszámából (a telefon is ugyanígy számolja)
   function goHole(seed, n) {
-    const r = mk(seed + 991 + n * 37), surf = n === 0 ? 0 : r.int(0, 2);
+    const r = mk(seed + 991 + n * 37); r.int(0, 2); const surf = 0;   // 2026-12-19: csak zöld fű (a homok / hó zavaró volt); a sorsolás megmarad, hogy a pályák alakja ne változzon
     const iL = Math.round(360 + r() * 110), iR = Math.round(800 + r() * 110), W = iR - iL;
     const base = 470 + r() * 75, tilt = (r() - .5) * 110, bumps = [];
     for (let i = 0, nb = r.int(1, 3); i < nb; i++) bumps.push([iL + r() * W, (r() < .6 ? -1 : 1) * (25 + r() * 85), 35 + r() * 110]);   // hely, magasság (− = domb), szélesség

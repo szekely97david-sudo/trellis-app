@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b1020"><title>A Korona Ára</title><link rel="stylesheet" href="style.css?v=20261219a"></head>
+<meta name="theme-color" content="#0b1020"><title>A Korona Ára</title><link rel="stylesheet" href="style.css?v=20261219b"></head>
 <body>
 <div class="topbar" id="top" style="display:none"></div>
 <div class="phone" id="app"><h2 class="center" style="margin-top:40vh">Kapcsolódás…</h2></div>
 <div class="actionbar" id="bar" style="display:none"><div class="in" id="barin"></div></div>
-<script src="engine.js?v=20261219a"></script><script src="abrak.js?v=20261219a"></script><script src="help.js?v=20261219a"></script><script src="vegvar.js?v=20261219a"></script><script src="game.js?v=20261219a"></script><script src="firebase-config.js?v=20261219a"></script><script src="net.js?v=20261219a"></script><script src="minigames.js?v=20261219a"></script><script src="ostrom.js?v=20261219a"></script><script src="parbaj.js?v=20261219a"></script><script src="kozvetlen.js?v=20261219a"></script>
+<script src="engine.js?v=20261219b"></script><script src="abrak.js?v=20261219b"></script><script src="help.js?v=20261219b"></script><script src="vegvar.js?v=20261219b"></script><script src="game.js?v=20261219b"></script><script src="firebase-config.js?v=20261219b"></script><script src="net.js?v=20261219b"></script><script src="minigames.js?v=20261219b"></script><script src="ostrom.js?v=20261219b"></script><script src="parbaj.js?v=20261219b"></script><script src="kozvetlen.js?v=20261219b"></script>
 <script>
 'use strict';
 const qs = new URLSearchParams(location.search);
@@ -72,7 +72,7 @@ function topbar() {
 }
 // alsó, rögzített gombsor
 function bar(html) { const b = $('#bar'); if (!html) { b.style.display = 'none'; return; } b.style.display = ''; $('#barin').innerHTML = html; }
-function readyBar(label = 'Kész vagyok ✔') { const me = P(priv.you.id); return me?.ready ? `<div class="waiting grow">✔ Kész — a játékvezető lépteti tovább</div>` : `<button class="big primary" onclick="send({type:'ready'})">${label}</button>`; }
+function readyBar(label = 'Kész vagyok ✔', doneTxt = '✔ Kész — a játékvezető lépteti tovább') { const me = P(priv.you.id); return me?.ready ? `<div class="waiting grow">${doneTxt}</div>` : `<button class="big primary" onclick="send({type:'ready'})">${label}</button>`; }
 const todo = (ico, text, done) => `<div class="todo ${done ? 'done' : ''}"><span class="ico">${ico}</span><span>${text}</span></div>`;
 // az üzenetdoboz a <body> állandó eleme (az újrarajzolás nem tünteti el)
 function toast(msg) {
@@ -81,8 +81,17 @@ function toast(msg) {
   el.textContent = msg; el.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { el.style.opacity = 0; }, 3200);
 }
 
+// játékvezető-gomb (2026-12-19): akit a tableten kijelöltek, a telefonján is léptetheti a játékot (játék közben nem takar)
+function gmFloat() {
+  let b = $('#gmFloat'); const g = pub && pub.gm, me = priv && priv.you && priv.you.id;
+  const playing = pub && (pub.phase === 'minigame' || (pub.phase === 'duel' && !pub.brief) || (pub.phase === 'vegvar' && !pub.brief && pub.vv?.running));
+  if (!g || g.id !== me || !g.label || playing) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('button'); b.id = 'gmFloat'; b.className = 'gmfloat'; document.body.appendChild(b);
+    b.onclick = () => { const x = pub.gm; if (!x || (x.warn && !confirm(x.warn))) return; send({ type: 'gmNext', ph: x.ph }); b.disabled = true; setTimeout(() => { b.disabled = false; }, 1200); }; }
+  b.innerHTML = '👑 ' + esc(g.label);
+}
 function render() {
-  topbar();
+  topbar(); gmFloat();
   const app = $('#app');
   if (!priv) {
     bar(null);
@@ -181,7 +190,7 @@ const VIEWS = {
       <button class="ghost" style="width:100%" onclick="showRules()">📖 Az összes szabály egyben</button>` }; },
   secret: () => secretView(),
   mg_intro: () => ({ html: `${todo('👂', 'Hallgasd a narrátort, mindjárt indul!')}<div class="card center"><h1>🎮 ${esc(pub.mgName)}</h1><p style="font-size:20px">${esc(Korona.MG[pub.mg].intro)}</p></div>` }),
-  mg_result: () => ({ html: `<div class="card center pop"><p class="muted">Jutalmad</p><div class="big-num">+${priv.you.lastIncome} 💰</div><p>${priv.mgRaw ?? 0} pontot értél el.</p>${priv.mgBase != null ? `<p class="muted">${priv.mgBase} alap + ${priv.you.lastIncome - priv.mgBase} ügyességi bónusz (legfeljebb ${priv.mgBonusMax})</p>` : ''}</div>`, bar: readyBar() }),
+  mg_result: () => ({ html: `<div class="card center pop"><p class="muted">Jutalmad</p><div class="big-num">+${priv.you.lastIncome} 💰</div><p>${priv.mgRaw ?? 0} pontot értél el.</p>${priv.mgBase != null ? `<p class="muted">${priv.mgBase} alap + ${priv.you.lastIncome - priv.mgBase} ügyességi bónusz. A bónusz a pontjaiddal arányos: ${priv.mgScale ? `${priv.mgScale} pont` : 'a legjobb eredmény'} ér ${priv.mgBonusMax} aranyat.</p>` : ''}</div>`, bar: readyBar() }),
   tax: () => taxView(),
   duel_result: () => duelResultView(),
   tips_result: () => { const t = pub.tipResult, mine = priv.priv?.tipsCorrect || 0;
@@ -197,7 +206,7 @@ const VIEWS = {
   treasury: () => treasuryView(),
   treasury_result: () => treasuryView(),
   council: () => ({ html: `${todo('📺', 'Nézd a tabletet: mit döntött az Árnyéktanács? Most nincs teendőd.')}<div class="card center"><div style="font-size:56px">🕯️</div><h2>Az Árnyéktanács</h2>
-     <p class="small">${priv.councilMine ? (priv.councilMine.accepted ? '🤫 A te ajánlatodat <b>elfogadtad</b> — a hatása az alábbiak között van.' : '🤫 A te ajánlatodat <b>elutasítottad</b> (vagy nem volt rá pénzed).') : 'A te leveled most csak álca volt: neked nem volt ajánlatod.'}</p>
+     <p class="small">${priv.councilMine ? (priv.councilMine.accepted ? `🤫 A te ajánlatodat <b>elfogadtad</b> — a hatása az alábbiak között van.${priv.councilMine.reward ? ` A jutalmad (<b>+${priv.councilMine.reward.g} G, +${priv.councilMine.reward.vp} ⭐</b>) már nálad van.` : ''}` : '🤫 A te ajánlatodat <b>elutasítottad</b> (vagy nem volt rá pénzed).') : 'A te leveled most csak álca volt: neked nem volt ajánlatod.'}</p>
      ${(pub.effects || []).length ? pub.effects.map(e => `<div class="card gold fadein" style="text-align:left"><h3>${esc(e.name)}</h3><p>${esc(e.say)}</p></div>`).join('') : '<p>Ebben a körben csend volt.</p>'}</div>` }),
   results: () => resultsView(),
   vote: () => ({ html: `${todo('🗳️', 'Szavazz: legyen ráadáskör?', priv.myVote != null)}<div class="card center"><div style="font-size:60px">🎲</div><h2>Játsszunk még egy kört?</h2><p>A pénz és a sereg megmarad, a végén az arany is pontot ér.</p>
@@ -227,7 +236,8 @@ function secretView() {
     letter = `<div class="letter" style="margin-top:22px"><div class="seal">🕯️</div><p class="small" style="margin:0;letter-spacing:.06em">🤫 CSAK TE LÁTOD · AZ ÁRNYÉKTANÁCS AJÁNLATA</p><h2>${esc(L.name)}</h2><p style="font-size:19px">${esc(L.text)}</p>
       <p class="small">${kindTxt} Ha akarod, kifizeted, és életbe lép. Senki nem tudja meg, hogy te voltál.</p>
       ${targeted ? `<h3>Kire vonatkozzon?</h3><div class="grid2">${others().map(p => pick(p.id, L.target === p.id, `send({type:'offer',accept:${!!(L.decided && L.accept)},target:'${p.id}'})`)).join('')}</div>` : ''}
-      <p style="margin-top:12px">Ára: <b>${cost} G</b>${L.affordable ? '' : ' — <b style="color:#a01010">nincs rá elég pénzed</b>'}</p>
+      ${L.reward ? `<p style="margin-top:12px;font-size:20px">🎁 Ha elfogadod, a tanács titokban megjutalmaz: <b>+${L.reward.g} G és +${L.reward.vp} ⭐</b></p>` : ''}
+      <p style="margin-top:6px">${cost ? `Ára: <b>${cost} G</b>${L.affordable ? '' : ' — <b style="color:#a01010">nincs rá elég pénzed</b>'}` : 'Ingyenes.'}</p>
       <div class="grid2"><button class="${L.decided && L.accept ? 'sel' : ''}" ${can ? '' : 'disabled'} onclick="send({type:'offer',accept:true,target:${L.target ? `'${L.target}'` : 'null'}})">✅ ${cost ? `Kifizetem (${cost} G)` : 'Legyen!'}</button>
       <button class="${L.decided && !L.accept ? 'sel' : ''}" onclick="send({type:'offer',accept:false,target:${L.target ? `'${L.target}'` : 'null'}})">❌ Nem kérem</button></div>
       ${targeted && !L.target ? '<p class="small" style="color:#a01010"><b>Előbb válaszd ki, kire vonatkozzon.</b></p>' : ''}
@@ -237,7 +247,8 @@ function secretView() {
   return { html: `${todo('🤫', 'Takard el a telefonod! ' + (L ? 'Döntsd el az Árnyéktanács ajánlatát, és válassz küldetést, ha szeretnél.' : 'Válassz küldetést, ha szeretnél.'))}${letter}
     <div class="section-h">📜 Küldetéskártyáid <span class="muted small" style="font-family:system-ui">(kettőt kaptál, egyet választhatsz)</span></div>
     ${hand.length ? hand.map(m => missionCard(m, act === m.id)).join('') : '<p class="muted">Nincs kártyád.</p>'}
-    <p class="small center hint-box">A fázis mindenkinek ugyanannyi ideig tart, akkor is, ha már döntöttél.</p>` };
+    <p class="small center hint-box">Ha döntöttél, nyomd meg a <b>Kész</b> gombot. Ha mindenki kész, nem kell kivárni az órát.</p>`,
+    bar: pub.brief ? null : readyBar('Kész vagyok ✔', `✔ Kész — várunk a többiekre (${pub.players.filter(p => !p.isBot && p.ready).length}/${pub.players.filter(p => !p.isBot).length})`) };
 }
 
 // ---------- adó, tipp, kincstár ----------
@@ -267,11 +278,14 @@ function treasuryView() {
   const myGain = me ? (t.open || me.tick < t.closedAt ? me.gain : 0) : 0;
   const status = me ? `<div class="card center pop" style="border-color:var(--green)"><h2 class="green">✔ Kiszálltál</h2><div class="big-num">${myGain} G</div></div>`
     : t.open ? '' : `<div class="card center pop" style="border-color:var(--red)"><h2 class="red">😱 Bent ragadtál</h2><div class="big-num" style="color:var(--red2)">0 G</div></div>`;
-  return { html: `${t.open && !me ? todo('🏃', 'Szállj ki időben! Ha bezárul a kapu, mindent elveszítesz.') : ''}
+  // kicsiben felül: ki van még bent, és ki szállt ki (2026-12-19)
+  const mini = id => { const p = P(id); return p ? `<span class="trm" style="border-color:${C[p.color].hex}">${C[p.color].icon} ${esc(p.name)}</span>` : ''; };
+  const trMini = `<div class="trmini"><div><b>🏰 Bent (${t.inside.length}):</b> ${t.inside.map(mini).join('') || '<span class="muted">senki</span>'}</div>
+    <div><b>🏃 Kiszállt (${t.exits.length}):</b> ${t.exits.map(e => mini(e.id || e)).join('') || '<span class="muted">még senki</span>'}</div></div>`;
+  return { html: `${trMini}${t.open && !me ? todo('🏃', 'Szállj ki időben! Ha bezárul a kapu, mindent elveszítesz.') : ''}
     <div class="card center"><p class="muted" style="margin:0">A ládában</p><div class="pot">${t.pot} G</div>
     ${t.open ? `<p style="font-size:20px">Bezárás esélye a következő ütemben: <b class="${t.nextRisk > .25 ? 'red' : 'gold'}">${Math.round(t.nextRisk * 100)}%</b></p><div class="riskbar"><i style="width:${Math.max(3, Math.round(t.nextRisk * 100))}%;background:${t.nextRisk <= .15 ? 'var(--green)' : t.nextRisk <= .3 ? 'var(--gold)' : 'var(--red)'}"></i></div>`
       : `<h2>${t.allOut ? '🏁 Mindenki kiszállt' : t.manual ? '🔒 A játékvezető bezárta a kaput' : '🔒 Bezárult a kapu!'}</h2>`}</div>${status}
-    <p class="center muted">Kiszállt: ${t.exits.length} · bent: ${t.inside.length}</p>
     ${done && priv.priv.tipsCorrect != null ? `<p class="center">Helyes tippjeid: <b>${priv.priv.tipsCorrect}</b></p>` : ''}`,
     bar: done ? readyBar() : (t.open && !me ? `<button class="big primary exitbtn" onclick="send({type:'exit'})">🏃 KISZÁLLOK<br><span style="font-size:24px">Elviszem: ${t.pot} G</span></button>` : null) };
 }

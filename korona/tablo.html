@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>A Korona Ára — Tábla</title><link rel="stylesheet" href="style.css?v=20261219a"><link rel="manifest" href="tablo.webmanifest"><link rel="apple-touch-icon" href="ikon-192.png">
+<title>A Korona Ára — Tábla</title><link rel="stylesheet" href="style.css?v=20261219b"><link rel="manifest" href="tablo.webmanifest"><link rel="apple-touch-icon" href="ikon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0c121b"></head>
 <body class="tablopage">
 <div class="rotatehint"><div style="font-size:90px">🔄</div>Fordítsd el a tabletet fekvő helyzetbe.</div>
@@ -18,6 +18,7 @@
     <div class="hostbar">
       <button id="btnNew" class="ghost small">🗑 Új játék</button>
       <button id="btnNet" class="ghost small" title="Kapcsolatpróba">📶</button>
+      <button id="btnGm" class="ghost small" onclick="gmPick()" title="Ki léptetheti a játékot a telefonjáról is">👑 Játékvezető: csak a tablet</button>
       <button id="btnVoice" class="ghost">🔊 Hang: BE</button>
       <button id="btnAgain" class="ghost">🔁 Elmondja újra</button>
       <button id="btnFull" class="ghost" title="Teljes képernyő">⛶ Teljes képernyő</button>
@@ -27,7 +28,7 @@
   </div>
   <div class="board" id="board"></div>
 </div>
-<script src="engine.js?v=20261219a"></script><script src="abrak.js?v=20261219a"></script><script src="help.js?v=20261219a"></script><script src="vegvar.js?v=20261219a"></script><script src="game.js?v=20261219a"></script><script src="firebase-config.js?v=20261219a"></script><script src="net.js?v=20261219a"></script><script src="qr.js?v=20261219a"></script><script src="parbaj.js?v=20261219a"></script><script src="kozvetlen.js?v=20261219a"></script><script src="ostrom.js?v=20261219a"></script>
+<script src="engine.js?v=20261219b"></script><script src="abrak.js?v=20261219b"></script><script src="help.js?v=20261219b"></script><script src="vegvar.js?v=20261219b"></script><script src="game.js?v=20261219b"></script><script src="firebase-config.js?v=20261219b"></script><script src="net.js?v=20261219b"></script><script src="qr.js?v=20261219b"></script><script src="parbaj.js?v=20261219b"></script><script src="kozvetlen.js?v=20261219b"></script><script src="ostrom.js?v=20261219b"></script>
 <script>
 'use strict';
 const qs = new URLSearchParams(location.search);
@@ -48,6 +49,7 @@ if (!gm) gm = new Korona.GameMaster({ speed, seed: qs.get('seed') ? +qs.get('see
 let saveT = null;
 function publish() {
   const pub = gm.publicView(), priv = {}; pub.srvOff = net.serverOffset(); pub.direct = directOn;
+  if (gm.G.gmId) { nextLabel(); const b = document.getElementById('btnNext'); pub.gm = { id: gm.G.gmId, label: b.style.visibility === 'hidden' ? null : b.textContent, warn: nextWarn(), ph: gm.phaseKey() + ':' + (gm.G.siegeStep || 0) + ':' + (gm.G.introStep || 0) }; }
   if (ctest) pub.ctest = { id: ctest.id, pairs: ctest.pairs };
   if (sims && net.liveBad) pub.duelLive = duelLiveObj();
   if (vvSim && (net.liveBad || !net.publishLive)) pub.vvLive = { vv: vvKey, s: vvSim.snap() };
@@ -163,6 +165,7 @@ net.onAction((token, action) => {
     duelMsg(pi, D.pairs[pi].indexOf(p.id), action.m); return;
   }
   if (action.type === 'ctestResult') return ctestResult(token, action);
+  if (action.type === 'gmNext') { const p = gm.byToken(token); if (p && gm.G.gmId === p.id && action.ph === gm.phaseKey() + ':' + (gm.G.siegeStep || 0) + ':' + (gm.G.introStep || 0)) doNext(); return; }
   if (action.type === 'vv' || action.type === 'vvSel') {   // Végvári csata: „f toronyból t-be” — egyenesen a tablet szimulációjába
     const p = gm.byToken(token), V = gm.R?.vv; if (!p || !V || !vvSim || gm.G.phase !== 'vegvar') return;
     p.connected = true; p.lastSeen = Date.now();
@@ -183,31 +186,41 @@ keepAwake(); document.addEventListener('visibilitychange', keepAwake);
 setInterval(renderTimer, 250);
 const host = a => gm.handle('host', a);
 let lastNextAt = 0;
-document.getElementById('btnNext').onclick = () => {
+// A „Tovább” gomb: a tabletről, vagy a kijelölt játékvezető telefonjáról (2026-12-19). nextWarn: ha kérdezni kell, a kérdés.
+function nextWarn() {
+  const G = gm.G;
+  if (!G.brief && ['planning', 'tips', 'vote'].includes(G.phase) && gm.R?.ready) {
+    const wait = gm.active().filter(p => !p.isBot && !gm.R.ready.has(p.id));
+    if (wait.length) return `Még nem végzett: ${wait.map(p => p.name).join(', ')}.\n${G.phase === 'planning' ? 'Mégis indul az ostrom? Akinek nincs kész a terve, annak az eddigi terve számít.' : 'Mégis továbblépsz?'}`;
+  }
+  if (G.phase === 'vegvar' && !G.brief && gm.R.vv?.running) return 'Lezárod a Végvári csatát most? Az eddigi hadipontok számítanak.';
+  if (G.phase === 'duel' && !G.brief && gm.R.duel.running) return 'Leállítod a párbajokat most? Az eddigi állás számít.';
+  if ((G.brief || G.phase === 'mg_intro') && speaking) return 'A narrátor még beszél. Mégis indítod?';
+  if (TIMED_RUNNING()) return G.phase === 'minigame' ? 'Leállítod a minijátékot most?' : G.phase === 'treasury' ? 'Bezárod a kincstárat most? Aki bent van, semmit nem kap.' : 'Lezárod a titkos fázist most?';
+  return null;
+}
+function doNext() {
   const G = gm.G;
   if (Date.now() - lastNextAt < 900) return;   // véletlen dupla koppintás ne ugorjon át egy fázist / ostromlépést
   lastNextAt = Date.now();
-  // döntéses fázisban szólunk, ha valaki még nem nyomta meg a Kész gombot
-  if (!G.brief && ['planning', 'tips', 'vote'].includes(G.phase) && gm.R?.ready) {
-    const wait = gm.active().filter(p => !p.isBot && !gm.R.ready.has(p.id));
-    const what = G.phase === 'planning' ? 'Mégis indul az ostrom? Akinek nincs kész a terve, annak az eddigi terve számít.' : 'Mégis továbblépsz?';
-    if (wait.length && !confirm(`Még nem végzett: ${wait.map(p => p.name).join(', ')}.\n${what}`)) { lastNextAt = 0; return; }
-  }
-  if (G.phase === 'vegvar' && !G.brief && gm.R.vv?.running) {
-    if (!confirm('Lezárod a Végvári csatát most? Az eddigi hadipontok számítanak.')) { lastNextAt = 0; return; }
-    host({ type: 'host_next' }); return;
-  }
   if (G.phase === 'duel' && !G.brief && gm.R.duel.running) {
-    if (!confirm('Leállítod a párbajokat most? Az eddigi állás számít.')) return;
     (sims || []).forEach((x, pi) => { if (!x.reported) { x.reported = true; host({ type: 'host_duelResult', pi, scores: x.sim.score.slice() }); } });
     return;
   }
-  const startsClock = G.brief || G.phase === 'mg_intro';
-  if (startsClock && speaking && !confirm('A narrátor még beszél. Mégis indítod?')) return;
-  if (startsClock && speaking) stopNarr();
-  if (TIMED_RUNNING() && !confirm(G.phase === 'minigame' ? 'Leállítod a minijátékot most?' : G.phase === 'treasury' ? 'Bezárod a kincstárat most? Aki bent van, semmit nem kap.' : 'Lezárod a titkos fázist most?')) return;
+  if ((G.brief || G.phase === 'mg_intro') && speaking) stopNarr();
   host({ type: 'host_next' });
+}
+document.getElementById('btnNext').onclick = () => {
+  if (Date.now() - lastNextAt < 900) return;
+  const w = nextWarn(); if (w && !confirm(w)) return;
+  doNext();
 };
+// játékvezető: a tableten választható (a tablet mindig léptethet); a kijelölt telefonon is megjelenik a Tovább gomb
+function gmPick() {
+  const hum = gm.G.players.filter(p => !p.isBot), ids = [null, ...hum.map(p => p.id)];
+  gm.G.gmId = ids[(ids.indexOf(gm.G.gmId ?? null) + 1) % ids.length]; gmBtn(); publish();
+}
+function gmBtn() { const b = document.getElementById('btnGm'); if (!b) return; const p = gm.G.gmId && gm.P(gm.G.gmId); b.textContent = '👑 Játékvezető: ' + (p ? p.name : 'csak a tablet'); }
 const TIMED_RUNNING = () => !gm.G.brief && (['secret', 'minigame'].includes(gm.G.phase) && gm.G.deadline || gm.G.phase === 'treasury' && gm.R?.tr?.open);
 function nextLabel() {
   const G = gm.G, b = document.getElementById('btnNext');
@@ -233,7 +246,7 @@ function ctestStart() {
   for (let i = 0; i < n.length; i++) for (let j = i + 1; j < n.length; j++) pairs.push([n[i], n[j]]);
   if (n.length === 1) pairs.push([n[0]]);
   const c = ctest = { id: Date.now(), pairs, res: {}, at: Date.now(), tab: null };
-  if (window.KoronaDirect) KoronaDirect.probe().then(r => { if (ctest === c) { c.tab = r; ctestShow(); } }).catch(() => {});
+  if (window.KoronaDirect) KoronaDirect.probe(8000).then(r => r.grp ? r : KoronaDirect.probe(8000)).then(r => { if (ctest === c) { c.tab = r; ctestShow(); } }).catch(() => {});   // a tablet is kapjon betűt (3 mp kevés volt)
   publish(); ctestShow();
 }
 function ctestResult(token, a) { if (!ctest || a.id !== ctest.id) return; ctest.res[token] = a; ctestShow(); }
@@ -332,7 +345,19 @@ document.getElementById('btnNew').onclick = () => { if (confirm('Biztosan új j�
 // Közben a szöveg feliratként is látszik, így akkor sem marad senki információ nélkül, ha a hang elakad.
 let voiceOn = true, lastSeq = 0, huVoice = null, curNarr = null, narrTok = 0, speaking = false, clipSet = new Set(), ttsOk = null;
 const player = new Audio(); player.preload = 'auto';
-fetch('hang/lista.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).then(j => { clipSet = new Set(Object.keys(j)); }).catch(() => {});
+// a hangfájlokat előre letöltjük (memóriába): a darabok (név + mondat + név…) között így nem kell a netre várni
+const clipUrl = new Map();
+function clipFetch(id) {
+  if (!clipUrl.has(id)) clipUrl.set(id, fetch('hang/' + id + '.mp3?v=' + (clipVer[id] || '') + 'v').then(r => r.ok ? r.blob() : Promise.reject()).then(b => URL.createObjectURL(b)).catch(() => { clipUrl.delete(id); return 'hang/' + id + '.mp3'; }));
+  return clipUrl.get(id);
+}
+let clipVer = {};
+fetch('hang/lista.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).then(async j => {
+  clipVer = j; clipSet = new Set(Object.keys(j));
+  // a háttérben egyenként az összes (kb. 8 MB), a nevekkel kezdve
+  const ids = Object.keys(j).sort((a, b) => (b.startsWith('nev_') - a.startsWith('nev_')));
+  for (const id of ids) { await clipFetch(id); await wait(30); }
+}).catch(() => {});
 function pickVoice() { const vs = speechSynthesis.getVoices(); huVoice = vs.find(v => /^hu/i.test(v.lang) && /natural|online|neural/i.test(v.name)) || vs.find(v => /^hu/i.test(v.lang)) || null; }
 if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
 function setVoiceBtn() { document.getElementById('btnVoice').textContent = voiceOn ? '🔊 Hang: BE' : '🔇 Hang: KI'; }
@@ -379,13 +404,14 @@ function clipOne(id, tok) {
     if (!id || !clipSet.has(id) || tok !== narrTok) return res(false);
     let done = false; const fin = ok => { if (!done) { done = true; player.onended = player.onerror = null; res(ok); } };
     player.onended = () => fin(true); player.onerror = () => fin(false);
-    player.muted = false; player.src = 'hang/' + id + '.mp3';
-    player.play().catch(() => fin(false));
+    clipFetch(id).then(url => { if (done || tok !== narrTok) return fin(false); player.muted = false; player.src = url; player.play().catch(() => fin(false)); });
   });
 }
 async function playNarr(n) {
   stopNarr(); curNarr = n; if (!voiceOn || !n) return;
   const tok = narrTok; speaking = true;
+  const ps = n.parts && n.parts.length ? n.parts : [];
+  ps.forEach(p => { if (p.id && clipSet.has(p.id)) clipFetch(p.id); });   // a narráció összes darabja töltődjön már most
   await wait(250);   // Androidon a leállítás után azonnal indított felolvasás elveszhet
   for (const part of (n.parts && n.parts.length ? n.parts : [{ text: n.text }])) {
     if (tok !== narrTok) return;
@@ -457,7 +483,7 @@ function render() {
   document.getElementById('pips').innerHTML = G.round ? [...Array(n)].map((_, i) => `<span class="${i + 1 === G.round ? 'on' : i + 1 < G.round ? 'past' : ''}">${i === 4 ? '★' : i + 1}</span>`).join('') : '';
   document.getElementById('hdr').textContent = PH[v.phase] || v.phase;
   if (v.narr.seq !== lastSeq) { lastSeq = v.narr.seq; playNarr(v.narr); }
-  nextLabel(); renderHelp(v);
+  nextLabel(); gmBtn(); renderHelp(v);
   const url = location.href.replace(/tablo\.html.*/, 'index.html?room=' + room + (KoronaNet.isLocal() ? '&local' : ''));
   document.getElementById('joinInfo').innerHTML = `Szoba: <b>${room}</b> · ${G.players.filter(p => !p.isBot).length} telefon`;
   // állás

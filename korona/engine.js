@@ -15,11 +15,14 @@
     interestRate: 1.0, interestCap: 300, goldCap: null,    // kamat: a megmaradt arany +100%-a, körönként legfeljebb +300 G
     maxSendPerPlayer: 999,          // 2026-12-16: nincs személyes plafon, az egész barakk mehet
     pvpFromRound: 2, scFromRound: 2,   // 1. kör tanulókör
-    incomingCapByTier: [5, 8, 10, 14],   // B4
+    incomingCapByTier: [999, 999, 999, 999],   // 2026-12-19: nincs befogadási plafon, minden támadó bejut a vár alá (régen 5/8/10/14 összefogásnál)
     tierThresholds: [300, 600, 1000],    // B2: vagyon = arany + 50/katona
     aiTierMult: [0.75, 1.0, 1.2, 1.4],   // B3 (szimuláció után)
     aiBase: [[3, 4], [4, 5], [5, 7], [7, 8], [8, 10]],   // a párbaj miatt több az arany -> erősebb gépi sereg (szim. 3)   // nincs hírszerzés -> kisebb, szétszórtabb gépi sereg (szim. 2)
     aiSides: [[2, 3], [2, 3], [3, 4], [3, 4], [4, 4]],
+    // 2026-12-19: a gépi sereg a játékos várható seregéhez is igazodik (a már meglévő katonák + amit az aranyából vehet);
+    // körönként ekkora hányad legalább jön. Az 1. körben 0: az ott „pont jó” volt. Régen csak a fix alap nőtt, és később nevetséges lett.
+    aiArmyShare: [0, .3, .4, .45, .5], aiGoldPerUnit: 45,
     aiArcherRatio: [0.25, 0.45],
     vp: { duel: 5, hp: 5, soldier: 2, perBreacher: 2, supportKill: 5, killSupporter: 1, noBreach: 10, heroicKills: 5, heroicThreshold: 5, raid: 10, tip: 5, taxQuota: 5, mission: 15 },
     tax: { perCap: [60, 0, 80, 0, 80], fine: [100, 0, 120, 0, 120] },
@@ -66,7 +69,8 @@
     const out = {};
     for (const p of players) {
       let mult = cfg.aiTierMult[tier(p, cfg)] * (mods.invasion ? 1.25 : 1) * ((mods.bandits || []).includes(p.id) ? 1.5 : 1);
-      let total = Math.max(1, Math.round(base * mult));
+      const share = (cfg.aiArmyShare || [])[ri] || 0, pot = p.a + p.s + Math.floor(Math.max(0, p.gold) / (cfg.aiGoldPerUnit || 45));
+      let total = Math.max(1, Math.round(base * mult), Math.round(share * pot * (mods.invasion ? 1.25 : 1) * ((mods.bandits || []).includes(p.id) ? 1.5 : 1)));
       const nSides = r.int(cfg.aiSides[ri][0], cfg.aiSides[ri][1]);
       const sideIdx = r.shuffle([0, 1, 2, 3]).slice(0, nSides);
       const ratio = cfg.aiArcherRatio[0] + r() * (cfg.aiArcherRatio[1] - cfg.aiArcherRatio[0]);

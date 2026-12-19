@@ -159,7 +159,8 @@ input:focus{outline:none;border-color:var(--gold)}
 .riskbar{height:16px;border-radius:8px;background:#ffffff14;overflow:hidden;margin:8px 0}.riskbar i{display:block;height:100%;background:linear-gradient(90deg,var(--green),var(--gold),var(--red))}
 .exitbtn{height:150px;font-size:36px!important;border-radius:24px!important}
 /* minijáték */
-.mg{position:relative;user-select:none;-webkit-user-select:none}
+.mg,.mg *,body.inmg,body.induel{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.mg{position:relative}
 .mg .score{font-size:22px;font-weight:800;text-align:center}
 .mg .prompt{text-shadow:0 2px 6px #000a;font-size:32px;font-weight:900;text-align:center;margin:14px 0;min-height:44px;font-family:var(--serif)}
 .mgbtns{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -429,10 +430,10 @@ html:has(body.tablopage),body.tablopage{overflow:hidden;height:100%;overscroll-b
   .mgbtns{grid-template-columns:repeat(4,1fr)}
   .mgbtns button{height:calc(100vh - 170px);min-height:70px;max-height:140px}
   .oddgrid,.pathgrid{width:min(100%,calc(100vh - 110px));margin:0 auto}
-  .mg .body:has(.forge){display:grid;grid-template-columns:1fr 34vw;grid-template-rows:auto auto 1fr auto;column-gap:16px;align-items:center}
-  .mg .body:has(.forge) > p:first-child{grid-column:1;grid-row:1;margin:0}
-  .mg .body:has(.forge) .forge{grid-column:1;grid-row:2;margin:10px 0}
-  .mg .body:has(.forge) #kres{grid-column:1;grid-row:3}
+  .mg .body:has(.forge){display:grid;grid-template-columns:1fr 40vw;grid-template-rows:auto auto 1fr auto;column-gap:16px;align-items:center}
+  .mg .body:has(.forge) .forge{grid-column:1;grid-row:1;margin:10px 0}
+  .mg .body:has(.forge) #kres{grid-column:1;grid-row:2}
+  .mg .body:has(.forge) > p.kinfo{grid-column:1;grid-row:3;margin:0}
   .mg .body:has(.forge) > p.small{grid-column:1;grid-row:4}
   .mg .body:has(.forge) > button{grid-column:2;grid-row:1 / 5;height:calc(100vh - 90px) !important;min-height:120px}
 }
@@ -477,3 +478,10 @@ body.invv .topbar{display:none} body.invv #app{padding:0;max-width:none}
 .ctwhy{text-align:left;font-size:19px;background:#ffffff0d;border-radius:14px;padding:10px 16px;margin:8px 0}
 .ctwhy ul{margin:.3em 0;padding-left:1.3em}.ctwhy li{margin:.25em 0}
 .ctbox{max-height:96vh;overflow:auto}
+
+/* játékvezető gombja a telefonon (2026-12-19) */
+.gmfloat{position:fixed;right:8px;top:56px;z-index:60;min-height:44px;padding:6px 12px;font-size:16px;font-weight:800;border-radius:12px;
+  background:var(--gold);color:var(--goldink);box-shadow:0 4px 14px #0008;max-width:60vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gmfloat:disabled{opacity:.5}
+.trmini{font-size:13px;line-height:1.5;margin:0 0 6px;padding:6px 8px;border-radius:10px;background:#0006}
+.trmini .trm{display:inline-block;margin:1px 3px;padding:0 6px;border-left:4px solid;border-radius:6px;background:#ffffff14;white-space:nowrap}

@@ -146,9 +146,10 @@
     return base(el, '🔨 Kovácsmester', opt, api => {
       let hits = Math.floor(api.init / 10), phase0 = performance.now(), period = 1700, green = 0.18, center = .5, lockedUntil = 0, raf;
       const r = mk(opt.seed + 3 + (opt.initScore | 0) * 7);
-      api.body.innerHTML = `<p class="center" style="font-size:19px;margin:4px 0 10px">Üss, amikor a <b style="color:#4caf50">fehér mutató</b> a <b style="color:#4caf50">ZÖLD</b> sávban van!</p>
-        <div class="forge"><div class="y"></div><div class="g"></div><div class="ptr"></div></div>
-        <button class="big primary" style="height:140px;font-size:34px">🔨 ÜTÉS!</button><p class="center" id="kres" style="font-size:22px;font-weight:800;min-height:30px">&nbsp;</p>
+      // 2026-12-19: a szöveg a gomb ALATT van (fölötte a gomb mellé nyúlva kijelölték), és a gomb nagyobb
+      api.body.innerHTML = `<div class="forge"><div class="y"></div><div class="g"></div><div class="ptr"></div></div>
+        <button class="big primary kbtn" style="height:190px;font-size:38px">🔨 ÜTÉS!</button><p class="center" id="kres" style="font-size:22px;font-weight:800;min-height:30px">&nbsp;</p>
+        <p class="center kinfo" style="font-size:18px;margin:4px 0">Üss, amikor a <b style="color:#4caf50">fehér mutató</b> a <b style="color:#4caf50">ZÖLD</b> sávban van!</p>
         <p class="center muted small">🟩 zöld: +10 · 🟨 sárga: +3 · 🟥 mellé: 1 mp-ig nem üthetsz</p>`;
       const y = api.body.querySelector('.y'), g = api.body.querySelector('.g'), ptr = api.body.querySelector('.ptr'), res = api.body.querySelector('#kres'), btn = api.body.querySelector('button');
       function layout() { const yw = green * 2.4; y.style.left = (center - yw / 2) * 100 + '%'; y.style.width = yw * 100 + '%'; g.style.left = (center - green / 2) * 100 + '%'; g.style.width = green * 100 + '%'; }

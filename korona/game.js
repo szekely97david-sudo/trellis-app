@@ -35,8 +35,8 @@
     { id: 'megfontolt', name: 'Megfontolt', text: 'Szerezz legalább 100 G-t a kincstárból úgy, hogy legfeljebb 16%-os veszélynél szállsz ki.', gold: 70, ev: 'treasury', check: c => c.tr && c.tr.gain >= 100 && c.tr.risk <= 0.16 },
     { id: 'vakmero', name: 'Vakmerő', text: 'Légy az utolsó sikeres kiszálló a kincstárból, legalább 120 G-vel.', gold: 100, ev: 'treasury', check: c => c.tr && c.tr.lastExit && c.tr.gain >= 120 },
     { id: 'onfelaldozo', name: 'Önfeláldozó', text: 'Ragadj bent a kincstárban, és ne essen el a várad.', gold: 0, ev: 'treasury', check: c => c.tr && c.tr.stuck && c.noBreach },
-    { id: 'parbajhos', name: 'Párbajhős', text: 'Nyerd meg a párbajodat ebben a körben.', gold: 80, check: c => c.duelWon },
-    { id: 'hosszu', name: 'Rendíthetetlen', text: 'Nyerd meg a párbajodat, és ne essen el a várad.', gold: 100, check: c => c.duelWon && c.noBreach },
+    { id: 'parbajhos', name: 'Párbajhős', text: 'Nyerd meg ebben a körben a minipárbajodat (a kétszemélyes meccset a minijáték után).', gold: 80, check: c => c.duelWon },
+    { id: 'hosszu', name: 'Rendíthetetlen', text: 'Nyerd meg a minipárbajodat (a kétszemélyes meccset a minijáték után), és ne essen el a várad.', gold: 100, check: c => c.duelWon && c.noBreach },
     { id: 'latnok', name: 'Jó szimat', text: 'Mindkét tipped legyen helyes ebben a körben.', gold: 80, check: c => c.tipsCorrect >= 2 },
     { id: 'hodito', name: 'Hódító', text: 'Legalább 2 katonád jusson be egy ellenfél várába.', gold: 100, minRound: 2, check: c => c.sentSurvivors >= 2 },
     { id: 'portyazo', name: 'Gazdag portyázó', text: 'Rabolj legalább 120 G-t, és maradjon legalább 1 védőd otthon. (Egy bejutott katona 100 G-t hoz, ha van mit elvinni: 2 katona elég.)', gold: 100, minRound: 2, check: c => c.lootGain >= 120 && c.defLeft >= 1 },
@@ -51,6 +51,9 @@
   const MISSION_BY_ID = Object.fromEntries(MISSIONS.map(m => [m.id, m]));
 
   // ---------- Árnyéktanács ----------
+  // Az elfogadó titkos jutalma (2026-12-19): régen soha senki nem fogadta el, mert a mindenkit sújtó lap őt is büntette,
+  // a többiért pedig fizetni kellett. Most a tanács megfizeti a szolgálatot, a célzott és a jótékony lap ingyenes.
+  const COUNCIL_REWARD = { global: { g: 100, vp: 5 }, targeted: { g: 40, vp: 5 }, positive: { g: 40, vp: 5 } };
   const COUNCIL = {
     global: [
       { id: 'wealthTax', name: 'Rendkívüli vagyonadó', text: 'Mindenki — TE IS! — elveszti aranya egy részét: az élen álló 50%-ot, a második 30%-ot, a többiek 20%-ot.', cost: 0 },
@@ -61,16 +64,16 @@
       { id: 'invasion', name: 'Invázió', text: 'Minden várra — A TIÉDRE IS! — 25%-kal több gépi támadó érkezik.', cost: 0 },
     ],
     targeted: [
-      { id: 'bandits', name: 'Rablóbandák', text: 'A célpontra másfélszer annyi gépi támadó jön.', cost: 30 },
-      { id: 'sabotage', name: 'Szabotőrök', text: 'A célpont legerősebb fala egy szintet romlik.', cost: 20, needWall: true },
-      { id: 'fine', name: 'Pénzbírság', text: 'A célpont legfeljebb 100 G-t veszít.', cost: 30 },
-      { id: 'gates', name: 'Zárt kapuk', text: 'A célpont ebben a körben nem küldhet ki katonát: se támadni, se támogatni.', cost: 20 },
-      { id: 'embargo', name: 'Embargó', text: 'A célpont ebben a körben legfeljebb 3 katonát vehet.', cost: 20 },
+      { id: 'bandits', name: 'Rablóbandák', text: 'A célpontra másfélszer annyi gépi támadó jön.', cost: 0 },
+      { id: 'sabotage', name: 'Szabotőrök', text: 'A célpont legerősebb fala egy szintet romlik.', cost: 0, needWall: true },
+      { id: 'fine', name: 'Pénzbírság', text: 'A célpont legfeljebb 100 G-t veszít.', cost: 0 },
+      { id: 'gates', name: 'Zárt kapuk', text: 'A célpont ebben a körben nem küldhet ki katonát: se támadni, se támogatni.', cost: 0 },
+      { id: 'embargo', name: 'Embargó', text: 'A célpont ebben a körben legfeljebb 3 katonát vehet.', cost: 0 },
     ],
     positive: [
-      { id: 'halfWalls', name: 'Féláras falak', text: 'Ebben a körben minden fal fél áron épül — mindenkinek, NEKED IS.', cost: 40 },
-      { id: 'feast', name: 'Fosztogatók ünnepe', text: 'Ebben a körben minden bejutott emberi katona +30 G zsákmányt visz — a tieid is, de az ellenfeleidé is.', cost: 40 },
-      { id: 'mercy', name: 'Királyi kegyelem', text: 'Mindenki — TE IS! — visszakap 2 várpontot (legfeljebb 10-ig).', cost: 50, needHurt: true },
+      { id: 'halfWalls', name: 'Féláras falak', text: 'Ebben a körben minden fal fél áron épül — mindenkinek, NEKED IS.', cost: 0 },
+      { id: 'feast', name: 'Fosztogatók ünnepe', text: 'Ebben a körben minden bejutott emberi katona +30 G zsákmányt visz — a tieid is, de az ellenfeleidé is.', cost: 0 },
+      { id: 'mercy', name: 'Királyi kegyelem', text: 'Mindenki — TE IS! — visszakap 2 várpontot (legfeljebb 10-ig).', cost: 0, needHurt: true },
     ],
   };
 
@@ -214,11 +217,14 @@
           if (G.phase !== 'vote') return;
           R.votes[p.id] = !!a.yes; R.ready.add(p.id); break;   // a szavazat egyben „kész”
         case 'ready':
-          if (!['tax', 'tips', 'tips_result', 'planning', 'vote', 'mg_result', 'tax_result', 'treasury_result', 'results', 'siege', 'duel_result', 'vegvar_result'].includes(G.phase)) return;
+          if (!['secret', 'tax', 'tips', 'tips_result', 'planning', 'vote', 'mg_result', 'tax_result', 'treasury_result', 'results', 'siege', 'duel_result', 'vegvar_result'].includes(G.phase)) return;
+          if (G.phase === 'secret' && G.brief) return;   // az óra indulása előtt még nem lehet kész
           R.ready.add(p.id); break;
         default: return;
       }
       if (R && R.ready && G.phase === 'minigame' && this.active().every(q => R.ready.has(q.id))) return this.advance();
+      // titkos fázis: ha minden ember megnyomta a Kész gombot, nem kell kivárni az órát (2026-12-19)
+      if (R && R.ready && G.phase === 'secret' && !G.brief && this.active().every(q => q.isBot || R.ready.has(q.id))) return this.advance();
       this.changed();
     }
     join(token, a) {
@@ -365,10 +371,13 @@
         case 'mg_intro': this.narrate('mg_intro', [HELP.PHASE['mg_' + R.mg]]); break;
         case 'minigame': R.mgSeed = Math.floor(this.r() * 1e9); R.mgStart = now() + 4500; this.G.phaseStart = now(); this.G.deadline = R.mgStart + Math.round(T.minigame * 1000 / this.speed) + 4000; this.narrate('minigame'); break;
         case 'mg_result': {
+          for (const p of this.active()) R.mgScores[p.id] = R.mgScores[p.id] ?? R.mgPartial[p.id] ?? (p.isBot ? Math.round(MG[R.mg].target * Math.min(1, p.skill + (this.r() - .5) * .2)) : 0);
+          // 2026-12-19: a bónusz a pontszám arányában jár; a mérce a kör legjobbja (ha a célpontszám fölé ment), így aki
+          // kétszer annyi pontot ér el, az kétszer annyi bónuszt kap (régen a célpontszámnál megállt, és mindenki ugyanannyit kapott)
+          R.mgScale = Math.max(MG[R.mg].target, ...this.active().map(p => R.mgScores[p.id] || 0));
           for (const p of this.active()) {
-            const raw = R.mgScores[p.id] ?? R.mgPartial[p.id] ?? (p.isBot ? Math.round(MG[R.mg].target * Math.min(1, p.skill + (this.r() - .5) * .2)) : 0);
-            R.mgScores[p.id] = raw;
-            const inc = this.cfg.baseIncome + Math.floor(this.cfg.skillIncomeMax * Math.max(0, Math.min(1, raw / MG[R.mg].target)));
+            const raw = R.mgScores[p.id];
+            const inc = this.cfg.baseIncome + Math.floor(this.cfg.skillIncomeMax * Math.max(0, Math.min(1, raw / R.mgScale)));
             p.gold += inc; p.lastIncome = inc;
             p.stats.mgSum = (p.stats.mgSum || 0) + Math.max(0, Math.min(1, raw / MG[R.mg].target));   // a Végvári csata felzárkóztatásához
           }
@@ -519,6 +528,7 @@
         if (this.P(id).gold < c.cost) { o.accept = false; continue; }   // az előző lapok után már nincs rá pénze
         this.P(id).gold -= c.cost;
         const e = this.applyCard(o, c);
+        const rw = COUNCIL_REWARD[o.kind]; if (rw) { const q = this.P(id); q.gold += rw.g; q.vp += rw.vp; }   // a jutalom a hatás UTÁN (a vagyonadó ne vigye el)
         if (e) { const cl = HELP.SPOKEN['ce_' + c.id]; e.parts = cl ? [...(o.target ? this.nameP(this.name(o.target)) : []), cl] : []; eff.push(e); }
       }
       R.effects = eff.filter(Boolean);
@@ -934,15 +944,15 @@
       if (G.phase === 'secret') {
         v.activeMission = R.missionAct[pid] ?? null;
         const o = R.offers[pid];
-        if (o) { const c = this.cardDef(o); v.letter = { real: true, kind: o.kind, name: c.name, text: c.text, cost: c.cost, decided: o.decided, accept: o.accept, target: o.target, affordable: p.gold >= c.cost }; }
+        if (o) { const c = this.cardDef(o); v.letter = { real: true, kind: o.kind, name: c.name, text: c.text, cost: c.cost, reward: COUNCIL_REWARD[o.kind], decided: o.decided, accept: o.accept, target: o.target, affordable: p.gold >= c.cost }; }
       }
       if (G.phase === 'minigame') v.mgResume = R.mgPartial[pid] || 0, v.mgSeed = R.mgSeed, v.mgStart = R.mgStart, v.mgSubmitted = R.mgScores[pid] != null, v.mgTarget = MG[R.mg].target, v.mgDuration = T.minigame * 1000 / this.speed;
-      if (G.phase === 'mg_result') v.mgRaw = R.mgScores[pid], v.mgBase = this.cfg.baseIncome, v.mgBonusMax = this.cfg.skillIncomeMax;
+      if (G.phase === 'mg_result') v.mgRaw = R.mgScores[pid], v.mgBase = this.cfg.baseIncome, v.mgBonusMax = this.cfg.skillIncomeMax, v.mgScale = R.mgScale;
       if (G.phase === 'tax') v.taxPaid = R.taxPay[pid] ?? null;
       if (G.phase === 'tax_result') v.taxPaid = R.taxPay[pid];
       if (G.phase === 'tips') v.myTips = R.tips[pid] || [null, null];
       if (G.phase === 'treasury' || G.phase === 'treasury_result') v.myExit = R.tr.exits[pid] || null;
-      if (G.phase === 'council') v.councilMine = R.offers[pid] ? { accepted: !!R.offers[pid].accept } : null;
+      if (G.phase === 'council') v.councilMine = R.offers[pid] ? { accepted: !!R.offers[pid].accept, reward: COUNCIL_REWARD[R.offers[pid].kind] } : null;
       if (G.phase === 'planning') {
         v.prices = this.prices(); v.freeUnits = R.freeUnits[pid] || 0; v.plan = R.plans[pid] || null;
         v.embargo = (R.mods.embargo || []).includes(pid); v.gates = (R.mods.closedGates || []).includes(pid);

@@ -35,12 +35,12 @@
   // first: első alkalommal elmondott szöveg; short: a későbbi körökben (null = nem mond semmit)
   const PHASE = {
     secret: { title: 'Titkos küldetés', icon: '🤫',
-      todo: ['Nézd meg a 2 küldetéskártyádat.', 'Nyomd meg az „Ezt választom” gombot annál, amit teljesíteni tudsz (vagy egyiknél se).', 'Takard el a telefonod!'],
+      todo: ['Nézd meg a 2 küldetéskártyádat.', 'Nyomd meg az „Ezt választom” gombot annál, amit teljesíteni tudsz (vagy egyiknél se).', 'Takard el a telefonod! Ha végeztél: Kész (ha mindenki kész, megyünk tovább).'],
       why: 'Ha a kör végére teljesül: jutalom (többnyire arany) és +15 ⭐.',
       first: { id: 'secret_1', say: 'Titkos küldetés! Mindenki két kártyát kap a telefonjára, rajtuk egy-egy kis feladattal erre a körre. Válasszatok egyet, amit szerintetek teljesíteni tudtok! Ha a kör végére sikerül, aranyat és győzelmi pontot kaptok. Takarjátok el a telefont! A játékvezető indítja az órát, egy percetek lesz.' },
       short: { id: 'secret_2', say: 'Titkos küldetés! Két új kártya érkezett, válasszatok egyet. A játékvezető indítja az órát.' } },
     secret_letter: { title: 'Titkos küldetés és az Árnyéktanács', icon: '🕯️',
-      todo: ['Válassz egy küldetést a 2 kártyádból.', 'Ha az Árnyéktanácstól ajánlatot kaptál (csak te látod): ha akarod, fizesd ki — vagy nyomd: Nem kérem.', 'Takard el a telefonod!'],
+      todo: ['Válassz egy küldetést a 2 kártyádból.', 'Ha az Árnyéktanácstól ajánlatot kaptál (csak te látod): ha elfogadod, titokban aranyat és ⭐-ot kapsz érte — vagy nyomd: Nem kérem.', 'Takard el a telefonod! Ha végeztél: Kész (ha mindenki kész, megyünk tovább).'],
       why: 'Az Árnyéktanács ajánlata titokban árthat vagy segíthet — senki nem tudja meg, ki volt.',
       first: { id: 'letter_1', say: 'Titkos küldetés, és mostantól az Árnyéktanács is megszólal! Válasszatok küldetést, mint eddig. Néhányan közületek ezen felül egy titkos ajánlatot is kapnak a telefonjukra, amit csak ők látnak. Ez egy különleges esemény: árthat mindenkinek vagy egy kiválasztott játékosnak, de akár segíthet is. Ha elfogadod, életbe lép. Ha ára is van, azt ki kell fizetned. Ha nem kéred, vagy nem döntesz, nem történik semmi. Hogy ki volt, az örök titok marad. Takarjátok el a telefont, a játékvezető indítja az órát.' },
       short: { id: 'letter_2', say: 'Titkos küldetés és Árnyéktanács! Új küldetéskártyák érkeztek, és néhányan ismét titkos ajánlatot kapnak. A játékvezető indítja az órát.' } },
