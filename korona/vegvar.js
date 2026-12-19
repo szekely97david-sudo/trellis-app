@@ -9,12 +9,13 @@
   const TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), hyp = Math.hypot;
 
   // ---------- szabályok (minden szám itt) ----------
+  // 2026-12-19 (Dávid): csak a fővár termel, kicsit gyorsabban, és több katona fér el benne (régen 1,5/mp, 40; a többi hely is termelt)
   const TYPES = {
-    home:   { icon: '🏰', name: 'Fővár',             prod: 1.5, cap: 40, pts: 0, garrison: 0,  r: 50, fort: 1 },
-    front:  { icon: '🏘️', name: 'Hídfő-falu',        prod: 0.8, cap: 25, pts: 1, garrison: 5,  r: 36, fort: 1 },
-    rich:   { icon: '🌾', name: 'Kincses falu',      prod: 1.0, cap: 25, pts: 2, garrison: 7,  r: 38, fort: 1 },
-    bridge: { icon: '🛡️', name: 'Híd-erőd',          prod: 0.6, cap: 30, pts: 2, garrison: 10, r: 40, fort: .8 },
-    keep:   { icon: '👑', name: 'Királyi Fellegvár', prod: 1.0, cap: 45, pts: 4, garrison: 14, r: 56, fort: .8 },
+    home:   { icon: '🏰', name: 'Fővár',             prod: 2.0, cap: 55, pts: 0, garrison: 0,  r: 50, fort: 1 },
+    front:  { icon: '🏘️', name: 'Hídfő-falu',        prod: 0,   cap: 25, pts: 1, garrison: 5,  r: 36, fort: 1 },
+    rich:   { icon: '🌾', name: 'Kincses falu',      prod: 0,   cap: 25, pts: 2, garrison: 7,  r: 38, fort: 1 },
+    bridge: { icon: '🛡️', name: 'Híd-erőd',          prod: 0,   cap: 30, pts: 2, garrison: 10, r: 40, fort: .8 },
+    keep:   { icon: '👑', name: 'Királyi Fellegvár', prod: 0,   cap: 45, pts: 4, garrison: 14, r: 56, fort: .8 },
   };
   const CFG = {
     dur: 300000,          // a csata hossza: 5 perc (ms), a játék sebességével osztva
@@ -158,18 +159,25 @@
         if (have < (helper ? T.cap * .5 : 6)) return;
         if (incoming(f) >= have * .6) return;   // ha épp támadják, marad
         for (const t of M.adj[f]) {
-          let send = Math.floor(have * .5), pct = .5;
+          // ami nem termel (falu, híd, Fellegvár), onnan érdemes akár mindenkit továbbküldeni (2026-12-19: csak a fővár termel)
+          const still = !(T.prod > 0);
+          let send = Math.floor(have * (still ? .75 : .5)), pct = still ? .75 : .5;
           const tn = M.nodes[t], TT = TYPES[tn.type];
           let score;
           if (this.own[t] === pi) {   // erősítés: ha a célt fenyegetik, vagy előrébb (közelebb a Fellegvárhoz) van
             const thr = incoming(t) - this.cnt[t];
-            score = thr > 0 ? 6 + thr * .2 : (hyp(tn.x, tn.y) < hyp(nd.x, nd.y) - 50 && have >= T.cap * .9 ? 1.5 : -1);
+            const fwd = hyp(tn.x, tn.y) < hyp(nd.x, nd.y) - 50;
+            // a fővárból előre gyűjt (a front nem termel, oda kell hordani), a nem termelő helyekről tovább a közép felé
+            score = thr > 0 ? 6 + thr * .2 : !fwd ? -1 : still ? (have >= 8 && incoming(f) === 0 ? 4.5 : -1) : (have >= 24 ? 5.5 : -1);
           } else if (tn.type === 'home') {
             score = !this.stun[t] && send > this.cnt[t] + 2 ? 4 : -1;
           } else {
             const need = this.cnt[t] / TT.fort + incoming(t) * .3 + 1 - mine(t);
             if (send <= need && Math.floor(have * .75) > need && TT.pts >= 2) { send = Math.floor(have * .75); pct = .75; }   // értékes célért nagyobb roham
-            score = send > need ? 3 + TT.pts * 2 - need * .08 + (this.own[t] >= 0 ? .5 : 0) : -1;
+            if (send <= need && still && have > need && TT.pts >= 2) { send = have; pct = 1; }                                 // nem termelő helyről: mind megy
+            // a középhez közelebbi cél többet ér (különben a két szomszéd közös kincses faluját cserélgetik, és senki nem indul a Fellegvár felé)
+            const center = 6 * (1 - hyp(tn.x, tn.y) / (M.R - 80));
+            score = send > need ? 3 + TT.pts - need * .08 + center + (this.own[t] >= 0 ? .5 : 0) : -1;
           }
           score += (skill - .5) * 2 * (Math.random() - .3);
           if (score > 0 && (!best || score > best.s)) best = { s: score, f, t, pct };

@@ -68,9 +68,9 @@
     const base = r.int(cfg.aiBase[ri][0], cfg.aiBase[ri][1]);   // azonos körben mindenkinek közös alap
     const out = {};
     for (const p of players) {
-      let mult = cfg.aiTierMult[tier(p, cfg)] * (mods.invasion ? 1.25 : 1) * ((mods.bandits || []).includes(p.id) ? 1.5 : 1);
+      let mult = cfg.aiTierMult[tier(p, cfg)] * (mods.invasion && mods.invasionEx !== p.id ? 1.25 : 1) * ((mods.bandits || []).includes(p.id) ? 1.5 : 1);
       const share = (cfg.aiArmyShare || [])[ri] || 0, pot = p.a + p.s + Math.floor(Math.max(0, p.gold) / (cfg.aiGoldPerUnit || 45));
-      let total = Math.max(1, Math.round(base * mult), Math.round(share * pot * (mods.invasion ? 1.25 : 1) * ((mods.bandits || []).includes(p.id) ? 1.5 : 1)));
+      let total = Math.max(1, Math.round(base * mult), Math.round(share * pot * (mods.invasion && mods.invasionEx !== p.id ? 1.25 : 1) * ((mods.bandits || []).includes(p.id) ? 1.5 : 1)));
       const nSides = r.int(cfg.aiSides[ri][0], cfg.aiSides[ri][1]);
       const sideIdx = r.shuffle([0, 1, 2, 3]).slice(0, nSides);
       const ratio = cfg.aiArcherRatio[0] + r() * (cfg.aiArcherRatio[1] - cfg.aiArcherRatio[0]);

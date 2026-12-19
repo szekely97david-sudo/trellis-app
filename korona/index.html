@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b1020"><title>A Korona Ára</title><link rel="stylesheet" href="style.css?v=20261219b"></head>
+<meta name="theme-color" content="#0b1020"><title>A Korona Ára</title><link rel="stylesheet" href="style.css?v=20261219c"></head>
 <body>
 <div class="topbar" id="top" style="display:none"></div>
 <div class="phone" id="app"><h2 class="center" style="margin-top:40vh">Kapcsolódás…</h2></div>
 <div class="actionbar" id="bar" style="display:none"><div class="in" id="barin"></div></div>
-<script src="engine.js?v=20261219b"></script><script src="abrak.js?v=20261219b"></script><script src="help.js?v=20261219b"></script><script src="vegvar.js?v=20261219b"></script><script src="game.js?v=20261219b"></script><script src="firebase-config.js?v=20261219b"></script><script src="net.js?v=20261219b"></script><script src="minigames.js?v=20261219b"></script><script src="ostrom.js?v=20261219b"></script><script src="parbaj.js?v=20261219b"></script><script src="kozvetlen.js?v=20261219b"></script>
+<script src="engine.js?v=20261219c"></script><script src="abrak.js?v=20261219c"></script><script src="help.js?v=20261219c"></script><script src="vegvar.js?v=20261219c"></script><script src="game.js?v=20261219c"></script><script src="firebase-config.js?v=20261219c"></script><script src="net.js?v=20261219c"></script><script src="minigames.js?v=20261219c"></script><script src="ostrom.js?v=20261219c"></script><script src="parbaj.js?v=20261219c"></script><script src="kozvetlen.js?v=20261219c"></script>
 <script>
 'use strict';
 const qs = new URLSearchParams(location.search);
@@ -85,10 +85,14 @@ function toast(msg) {
 function gmFloat() {
   let b = $('#gmFloat'); const g = pub && pub.gm, me = priv && priv.you && priv.you.id;
   const playing = pub && (pub.phase === 'minigame' || (pub.phase === 'duel' && !pub.brief) || (pub.phase === 'vegvar' && !pub.brief && pub.vv?.running));
-  if (!g || g.id !== me || !g.label || playing) { if (b) b.remove(); return; }
-  if (!b) { b = document.createElement('button'); b.id = 'gmFloat'; b.className = 'gmfloat'; document.body.appendChild(b);
-    b.onclick = () => { const x = pub.gm; if (!x || (x.warn && !confirm(x.warn))) return; send({ type: 'gmNext', ph: x.ph }); b.disabled = true; setTimeout(() => { b.disabled = false; }, 1200); }; }
-  b.innerHTML = '👑 ' + esc(g.label);
+  if (!g || g.id !== me || (!g.label && !g.undo) || playing) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'gmFloat'; b.className = 'gmfloat'; document.body.appendChild(b);
+    b.onclick = e => { const k = e.target.closest('button'); if (!k || k.disabled) return; const x = pub.gm; if (!x) return;
+      if (k.dataset.a === 'undo') { if (!x.undo || !confirm(`Visszalépsz? (${x.undo})\nAmi az óta történt, elvész.`)) return; send({ type: 'gmUndo', ph: x.ph }); }
+      else { if (x.warn && !confirm(x.warn)) return; send({ type: 'gmNext', ph: x.ph }); }
+      b.querySelectorAll('button').forEach(z => z.disabled = true); setTimeout(() => b.querySelectorAll('button').forEach(z => z.disabled = false), 1200); }; }
+  const html = (g.undo ? '<button data-a="undo" class="gmback">◀</button>' : '') + (g.label ? `<button data-a="next">👑 ${esc(g.label)}</button>` : '');
+  if (b.dataset.h !== html) { b.dataset.h = html; b.innerHTML = html; }
 }
 function render() {
   topbar(); gmFloat();
@@ -206,7 +210,7 @@ const VIEWS = {
   treasury: () => treasuryView(),
   treasury_result: () => treasuryView(),
   council: () => ({ html: `${todo('📺', 'Nézd a tabletet: mit döntött az Árnyéktanács? Most nincs teendőd.')}<div class="card center"><div style="font-size:56px">🕯️</div><h2>Az Árnyéktanács</h2>
-     <p class="small">${priv.councilMine ? (priv.councilMine.accepted ? `🤫 A te ajánlatodat <b>elfogadtad</b> — a hatása az alábbiak között van.${priv.councilMine.reward ? ` A jutalmad (<b>+${priv.councilMine.reward.g} G, +${priv.councilMine.reward.vp} ⭐</b>) már nálad van.` : ''}` : '🤫 A te ajánlatodat <b>elutasítottad</b> (vagy nem volt rá pénzed).') : 'A te leveled most csak álca volt: neked nem volt ajánlatod.'}</p>
+     <p class="small">${priv.councilMine ? (priv.councilMine.accepted ? `🤫 A te ajánlatodat <b>elfogadtad</b> — a hatása az alábbiak között van.${priv.councilMine.kind === 'global' ? ' Téged nem érintett.' : ''}` : '🤫 A te ajánlatodat <b>elutasítottad</b> (vagy nem volt rá pénzed).') : 'A te leveled most csak álca volt: neked nem volt ajánlatod.'}</p>
      ${(pub.effects || []).length ? pub.effects.map(e => `<div class="card gold fadein" style="text-align:left"><h3>${esc(e.name)}</h3><p>${esc(e.say)}</p></div>`).join('') : '<p>Ebben a körben csend volt.</p>'}</div>` }),
   results: () => resultsView(),
   vote: () => ({ html: `${todo('🗳️', 'Szavazz: legyen ráadáskör?', priv.myVote != null)}<div class="card center"><div style="font-size:60px">🎲</div><h2>Játsszunk még egy kört?</h2><p>A pénz és a sereg megmarad, a végén az arany is pontot ér.</p>
@@ -232,12 +236,11 @@ function secretView() {
   if (L) {
     // Árnyéktanács: csak az kap levelet, akinek valódi ajánlata van. Más nem lát semmit.
     const targeted = L.kind === 'targeted', cost = L.cost, can = L.affordable && (!targeted || L.target);
-    const kindTxt = L.kind === 'positive' ? 'Ez mindenkinek segít.' : targeted ? 'Ez egy általad kiválasztott játékost sújt.' : 'Ez mindenkit sújt (téged is).';
+    const kindTxt = L.kind === 'positive' ? 'Ez mindenkinek segít.' : targeted ? 'Ez egy általad kiválasztott játékost sújt.' : 'Ez mindenki mást sújt, téged nem.';
     letter = `<div class="letter" style="margin-top:22px"><div class="seal">🕯️</div><p class="small" style="margin:0;letter-spacing:.06em">🤫 CSAK TE LÁTOD · AZ ÁRNYÉKTANÁCS AJÁNLATA</p><h2>${esc(L.name)}</h2><p style="font-size:19px">${esc(L.text)}</p>
       <p class="small">${kindTxt} Ha akarod, kifizeted, és életbe lép. Senki nem tudja meg, hogy te voltál.</p>
       ${targeted ? `<h3>Kire vonatkozzon?</h3><div class="grid2">${others().map(p => pick(p.id, L.target === p.id, `send({type:'offer',accept:${!!(L.decided && L.accept)},target:'${p.id}'})`)).join('')}</div>` : ''}
-      ${L.reward ? `<p style="margin-top:12px;font-size:20px">🎁 Ha elfogadod, a tanács titokban megjutalmaz: <b>+${L.reward.g} G és +${L.reward.vp} ⭐</b></p>` : ''}
-      <p style="margin-top:6px">${cost ? `Ára: <b>${cost} G</b>${L.affordable ? '' : ' — <b style="color:#a01010">nincs rá elég pénzed</b>'}` : 'Ingyenes.'}</p>
+      <p style="margin-top:12px">${cost ? `Ára: <b>${cost} G</b>${L.affordable ? '' : ' — <b style="color:#a01010">nincs rá elég pénzed</b>'}` : 'Ingyenes.'}</p>
       <div class="grid2"><button class="${L.decided && L.accept ? 'sel' : ''}" ${can ? '' : 'disabled'} onclick="send({type:'offer',accept:true,target:${L.target ? `'${L.target}'` : 'null'}})">✅ ${cost ? `Kifizetem (${cost} G)` : 'Legyen!'}</button>
       <button class="${L.decided && !L.accept ? 'sel' : ''}" onclick="send({type:'offer',accept:false,target:${L.target ? `'${L.target}'` : 'null'}})">❌ Nem kérem</button></div>
       ${targeted && !L.target ? '<p class="small" style="color:#a01010"><b>Előbb válaszd ki, kire vonatkozzon.</b></p>' : ''}
@@ -493,7 +496,7 @@ function vvRules() {
     <div class="card"><h3>Foglalás</h3><ul class="small"><li>A hely a tiéd, ha több katonád ér oda, mint amennyien védik.</li>
       <li>🌉 A híd-erődök és a 🏰 Fellegvár fala a támadók <b>ötödét</b> elnyeli.</li>
       <li>A fővárakat nem lehet elfoglalni. Ha kiürítesz egyet, +6 🚩 jár, és a vár 8 másodpercig füstöl.</li>
-      <li>Egy torony csak egy határig termel. Ha elküldesz onnan katonát, újra termel. Beküldeni bármennyit lehet.</li></ul></div>
+      <li>Csak a fővárad termel katonát, egy határig (55). Ha elküldesz onnan katonát, újra termel. A falvak, hidak és a Fellegvár nem termelnek: oda neked kell katonát küldeni, és beküldeni bármennyit lehet.</li></ul></div>
     <div class="card"><h3>Hadipont 🚩 (5 másodpercenként)</h3><ul class="small"><li>Falu: 1, kincses falu: 2, híd-erőd: 2, Fellegvár: 4 (az utolsó 30 másodpercben 6).</li>
       <li>A legtöbb hadipont nyer: ⭐ és extra katona jár az ostromra.</li></ul></div>
     <div class="card"><h3>Térkép</h3><p class="small">A tornyok mellett (nem a saját tornyodon) egy ujjal húzd, két ujjal nagyíts. Az úton vonuló sereg a küldő színére festi az utat. 🏠 Váram: vissza a saját váradhoz.</p></div>

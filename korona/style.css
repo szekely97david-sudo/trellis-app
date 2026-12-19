@@ -479,9 +479,11 @@ body.invv .topbar{display:none} body.invv #app{padding:0;max-width:none}
 .ctwhy ul{margin:.3em 0;padding-left:1.3em}.ctwhy li{margin:.25em 0}
 .ctbox{max-height:96vh;overflow:auto}
 
-/* játékvezető gombja a telefonon (2026-12-19) */
-.gmfloat{position:fixed;right:8px;top:56px;z-index:60;min-height:44px;padding:6px 12px;font-size:16px;font-weight:800;border-radius:12px;
-  background:var(--gold);color:var(--goldink);box-shadow:0 4px 14px #0008;max-width:60vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.gmfloat:disabled{opacity:.5}
+/* játékvezető gombjai a telefonon (2026-12-19): ◀ vissza + tovább */
+.gmfloat{position:fixed;right:8px;top:56px;z-index:60;display:flex;gap:6px;max-width:70vw}
+.gmfloat button{min-height:44px;padding:6px 12px;font-size:16px;font-weight:800;border-radius:12px;background:var(--gold);color:var(--goldink);
+  box-shadow:0 4px 14px #0008;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gmfloat button.gmback{background:#2a3350;color:#fff;min-width:44px;padding:6px 10px}
+.gmfloat button:disabled{opacity:.5}
 .trmini{font-size:13px;line-height:1.5;margin:0 0 6px;padding:6px 8px;border-radius:10px;background:#0006}
 .trmini .trm{display:inline-block;margin:1px 3px;padding:0 6px;border-left:4px solid;border-radius:6px;background:#ffffff14;white-space:nowrap}

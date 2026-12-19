@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>A Korona Ára — Tábla</title><link rel="stylesheet" href="style.css?v=20261219b"><link rel="manifest" href="tablo.webmanifest"><link rel="apple-touch-icon" href="ikon-192.png">
+<title>A Korona Ára — Tábla</title><link rel="stylesheet" href="style.css?v=20261219c"><link rel="manifest" href="tablo.webmanifest"><link rel="apple-touch-icon" href="ikon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0c121b"></head>
 <body class="tablopage">
 <div class="rotatehint"><div style="font-size:90px">🔄</div>Fordítsd el a tabletet fekvő helyzetbe.</div>
@@ -23,12 +23,13 @@
       <button id="btnAgain" class="ghost">🔁 Elmondja újra</button>
       <button id="btnFull" class="ghost" title="Teljes képernyő">⛶ Teljes képernyő</button>
       <span class="muted grow small" id="joinInfo" style="text-align:center"></span>
+      <button id="btnUndo" class="ghost small" style="display:none" title="Vissza az előző lépésre">◀ Vissza</button>
       <button id="btnNext" class="primary nextbtn">Tovább ▶</button>
     </div>
   </div>
   <div class="board" id="board"></div>
 </div>
-<script src="engine.js?v=20261219b"></script><script src="abrak.js?v=20261219b"></script><script src="help.js?v=20261219b"></script><script src="vegvar.js?v=20261219b"></script><script src="game.js?v=20261219b"></script><script src="firebase-config.js?v=20261219b"></script><script src="net.js?v=20261219b"></script><script src="qr.js?v=20261219b"></script><script src="parbaj.js?v=20261219b"></script><script src="kozvetlen.js?v=20261219b"></script><script src="ostrom.js?v=20261219b"></script>
+<script src="engine.js?v=20261219c"></script><script src="abrak.js?v=20261219c"></script><script src="help.js?v=20261219c"></script><script src="vegvar.js?v=20261219c"></script><script src="game.js?v=20261219c"></script><script src="firebase-config.js?v=20261219c"></script><script src="net.js?v=20261219c"></script><script src="qr.js?v=20261219c"></script><script src="parbaj.js?v=20261219c"></script><script src="kozvetlen.js?v=20261219c"></script><script src="ostrom.js?v=20261219c"></script>
 <script>
 'use strict';
 const qs = new URLSearchParams(location.search);
@@ -49,7 +50,7 @@ if (!gm) gm = new Korona.GameMaster({ speed, seed: qs.get('seed') ? +qs.get('see
 let saveT = null;
 function publish() {
   const pub = gm.publicView(), priv = {}; pub.srvOff = net.serverOffset(); pub.direct = directOn;
-  if (gm.G.gmId) { nextLabel(); const b = document.getElementById('btnNext'); pub.gm = { id: gm.G.gmId, label: b.style.visibility === 'hidden' ? null : b.textContent, warn: nextWarn(), ph: gm.phaseKey() + ':' + (gm.G.siegeStep || 0) + ':' + (gm.G.introStep || 0) }; }
+  if (gm.G.gmId) { nextLabel(); const b = document.getElementById('btnNext'); pub.gm = { id: gm.G.gmId, label: b.style.visibility === 'hidden' ? null : b.textContent, warn: nextWarn(), undo: undoInfo(), ph: gm.phaseKey() + ':' + (gm.G.siegeStep || 0) + ':' + (gm.G.introStep || 0) }; }
   if (ctest) pub.ctest = { id: ctest.id, pairs: ctest.pairs };
   if (sims && net.liveBad) pub.duelLive = duelLiveObj();
   if (vvSim && (net.liveBad || !net.publishLive)) pub.vvLive = { vv: vvKey, s: vvSim.snap() };
@@ -165,6 +166,7 @@ net.onAction((token, action) => {
     duelMsg(pi, D.pairs[pi].indexOf(p.id), action.m); return;
   }
   if (action.type === 'ctestResult') return ctestResult(token, action);
+  if (action.type === 'gmUndo') { const p = gm.byToken(token); if (p && gm.G.gmId === p.id && undoInfo() && action.ph === gm.phaseKey() + ':' + (gm.G.siegeStep || 0) + ':' + (gm.G.introStep || 0) && Date.now() - lastNextAt >= 900) doUndo(); return; }
   if (action.type === 'gmNext') { const p = gm.byToken(token); if (p && gm.G.gmId === p.id && action.ph === gm.phaseKey() + ':' + (gm.G.siegeStep || 0) + ':' + (gm.G.introStep || 0)) doNext(); return; }
   if (action.type === 'vv' || action.type === 'vvSel') {   // Végvári csata: „f toronyból t-be” — egyenesen a tablet szimulációjába
     const p = gm.byToken(token), V = gm.R?.vv; if (!p || !V || !vvSim || gm.G.phase !== 'vegvar') return;
@@ -199,10 +201,24 @@ function nextWarn() {
   if (TIMED_RUNNING()) return G.phase === 'minigame' ? 'Leállítod a minijátékot most?' : G.phase === 'treasury' ? 'Bezárod a kincstárat most? Aki bent van, semmit nem kap.' : 'Lezárod a titkos fázist most?';
   return null;
 }
+// Vissza (2026-12-19): minden „Tovább” előtt elmentjük az állást, ha az visszaállítható (nem futó minijáték / párbaj / csata / kincstár,
+// és nem futó titkos óra), és a „◀ Vissza” erre áll vissza. Legfeljebb 10 lépés.
+let undoStack = [];
+const canSnap = () => { const G = gm.G; return G.phase !== 'lobby' && !TIMED_RUNNING() && !(G.phase === 'duel' && !G.brief && gm.R?.duel?.running) && !(G.phase === 'vegvar' && !G.brief && gm.R?.vv?.running); };
+function undoInfo() { const u = undoStack[undoStack.length - 1]; return u ? u.label : null; }
+function doUndo() {
+  const u = undoStack.pop(); if (!u) return;
+  const seq = gm.narrSeq;
+  const g2 = Korona.GameMaster.restore(u.json, { onChange: publish, hasClip: id => clipSet.has(id) }); if (!g2) return;
+  g2.narrSeq = Math.max(seq, g2.narrSeq) + 1; g2.G.narr = { ...g2.G.narr, seq: g2.narrSeq };   // a narrátor újra elmondja ennek a lépésnek a szövegét
+  gm = g2; lastNextAt = Date.now(); stopNarr(); publish();
+}
 function doNext() {
   const G = gm.G;
   if (Date.now() - lastNextAt < 900) return;   // véletlen dupla koppintás ne ugorjon át egy fázist / ostromlépést
   lastNextAt = Date.now();
+  if (canSnap()) { undoStack.push({ json: gm.save(), label: 'vissza ide: ' + (PH[G.phase] || G.phase) + (G.phase === 'intro' ? ` (${(G.introStep || 0) + 1}. dia)` : G.phase === 'siege' ? ` (${(G.siegeStep || 0) + 1}. lépés)` : '') + (G.brief ? ' — indítás előtt' : '') }); if (undoStack.length > 10) undoStack.shift(); }
+  else undoStack = [];   // futó játék lezárása után nem lehet visszalépni (a játék nem játszható újra)
   if (G.phase === 'duel' && !G.brief && gm.R.duel.running) {
     (sims || []).forEach((x, pi) => { if (!x.reported) { x.reported = true; host({ type: 'host_duelResult', pi, scores: x.sim.score.slice() }); } });
     return;
@@ -210,6 +226,11 @@ function doNext() {
   if ((G.brief || G.phase === 'mg_intro') && speaking) stopNarr();
   host({ type: 'host_next' });
 }
+document.getElementById('btnUndo').onclick = () => {
+  const l = undoInfo(); if (!l || Date.now() - lastNextAt < 900) return;
+  if (!confirm(`Visszalépsz? (${l})\nAmi az óta történt, elvész.`)) return;
+  doUndo();
+};
 document.getElementById('btnNext').onclick = () => {
   if (Date.now() - lastNextAt < 900) return;
   const w = nextWarn(); if (w && !confirm(w)) return;
@@ -484,6 +505,7 @@ function render() {
   document.getElementById('hdr').textContent = PH[v.phase] || v.phase;
   if (v.narr.seq !== lastSeq) { lastSeq = v.narr.seq; playNarr(v.narr); }
   nextLabel(); gmBtn(); renderHelp(v);
+  document.getElementById('btnUndo').style.display = undoInfo() && G.phase !== 'lobby' ? '' : 'none';
   const url = location.href.replace(/tablo\.html.*/, 'index.html?room=' + room + (KoronaNet.isLocal() ? '&local' : ''));
   document.getElementById('joinInfo').innerHTML = `Szoba: <b>${room}</b> · ${G.players.filter(p => !p.isBot).length} telefon`;
   // állás

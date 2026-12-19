@@ -51,17 +51,15 @@
   const MISSION_BY_ID = Object.fromEntries(MISSIONS.map(m => [m.id, m]));
 
   // ---------- Árnyéktanács ----------
-  // Az elfogadó titkos jutalma (2026-12-19): régen soha senki nem fogadta el, mert a mindenkit sújtó lap őt is büntette,
-  // a többiért pedig fizetni kellett. Most a tanács megfizeti a szolgálatot, a célzott és a jótékony lap ingyenes.
-  const COUNCIL_REWARD = { global: { g: 100, vp: 5 }, targeted: { g: 40, vp: 5 }, positive: { g: 40, vp: 5 } };
+  // 2026-12-19 (Dávid): régen soha senki nem fogadta el. Most minden lap ingyenes, és a mindenkit sújtó lap az elfogadót NEM sújtja.
   const COUNCIL = {
     global: [
-      { id: 'wealthTax', name: 'Rendkívüli vagyonadó', text: 'Mindenki — TE IS! — elveszti aranya egy részét: az élen álló 50%-ot, a második 30%-ot, a többiek 20%-ot.', cost: 0 },
-      { id: 'plague', name: 'Fekete járvány', text: 'Mindenki — TE IS! — elveszti katonái felét, az élen álló kétharmadát.', cost: 0 },
-      { id: 'fire', name: 'Tűzvész', text: 'Minden fal — A TIÉD IS! — egy szintet romlik.', cost: 0 },
-      { id: 'strike', name: 'Kovácssztrájk', text: 'Ebben a körben minden katona 20 G-vel drágább — NEKED IS!', cost: 0 },
-      { id: 'famine', name: 'Éhínség', text: 'Mindenki — TE IS! — katonánként 10 G-t veszít (legfeljebb 100 G-t).', cost: 0 },
-      { id: 'invasion', name: 'Invázió', text: 'Minden várra — A TIÉDRE IS! — 25%-kal több gépi támadó érkezik.', cost: 0 },
+      { id: 'wealthTax', name: 'Rendkívüli vagyonadó', text: 'Mindenki MÁS elveszti aranya egy részét: az élen álló 50%-ot, a második 30%-ot, a többiek 20%-ot. Téged nem érint.', cost: 0 },
+      { id: 'plague', name: 'Fekete járvány', text: 'Mindenki MÁS elveszti katonái felét, az élen álló kétharmadát. Téged nem érint.', cost: 0 },
+      { id: 'fire', name: 'Tűzvész', text: 'Mindenki MÁS falai egy szintet romlanak. A tieid maradnak.', cost: 0 },
+      { id: 'strike', name: 'Kovácssztrájk', text: 'Ebben a körben mindenki MÁSNAK 20 G-vel drágább minden katona. Neked nem.', cost: 0 },
+      { id: 'famine', name: 'Éhínség', text: 'Mindenki MÁS katonánként 10 G-t veszít (legfeljebb 100 G-t). Téged nem érint.', cost: 0 },
+      { id: 'invasion', name: 'Invázió', text: 'Mindenki MÁS várára 25%-kal több gépi támadó érkezik. A tiédre nem.', cost: 0 },
     ],
     targeted: [
       { id: 'bandits', name: 'Rablóbandák', text: 'A célpontra másfélszer annyi gépi támadó jön.', cost: 0 },
@@ -427,7 +425,7 @@
         case 'planning': {
 
           R.tiers = {}; this.active().forEach(p => R.tiers[p.id] = E.tier(p, this.cfg));
-          this.R.ai = E.genAI(this.active(), G.round, this.r, this.cfg, { invasion: R.mods.invasion, bandits: R.mods.bandits || [] });
+          this.R.ai = E.genAI(this.active(), G.round, this.r, this.cfg, { invasion: R.mods.invasion, invasionEx: R.mods.invasionEx, bandits: R.mods.bandits || [] });
           this.narrate(G.round < this.cfg.pvpFromRound ? 'planning1' : 'planning2', this.quipPart('planning'));
           break; }
         case 'siege': this.runSiege(); G.siegeStep = 0; G.help = 'siege'; this.say([HELP.SIEGE_STEP[0]]); break;
@@ -527,8 +525,7 @@
         const c = this.cardDef(o);
         if (this.P(id).gold < c.cost) { o.accept = false; continue; }   // az előző lapok után már nincs rá pénze
         this.P(id).gold -= c.cost;
-        const e = this.applyCard(o, c);
-        const rw = COUNCIL_REWARD[o.kind]; if (rw) { const q = this.P(id); q.gold += rw.g; q.vp += rw.vp; }   // a jutalom a hatás UTÁN (a vagyonadó ne vigye el)
+        o.by = id; const e = this.applyCard(o, c);
         if (e) { const cl = HELP.SPOKEN['ce_' + c.id]; e.parts = cl ? [...(o.target ? this.nameP(this.name(o.target)) : []), cl] : []; eff.push(e); }
       }
       R.effects = eff.filter(Boolean);
@@ -537,16 +534,16 @@
       else { G.help = 'council_quiet'; this.say([HELP.PHASE.council_quiet.first, ...this.quipPart('council_quiet')]); }
     }
     applyCard(o, c) {
-      const R = this.R, ps = this.active();
+      const R = this.R, ps = o.kind === 'global' && o.by ? this.active().filter(q => q.id !== o.by) : this.active();   // a mindenkit sújtó lap az elfogadót kihagyja
       const setAll = (arr) => arr.forEach(q => Object.assign(this.P(q.id), { gold: q.gold, a: q.a, s: q.s, walls: q.walls, hp: q.hp }));
       const tn = o.target ? this.name(o.target) : '';
       switch (c.id) {
         case 'wealthTax': setAll(E.sc_wealthTax(ps, this.cfg)); return { name: c.name, say: 'Rendkívüli vagyonadó! Mindenki aranyat veszít, az élen állók többet.' };
         case 'plague': setAll(E.sc_plague(ps, this.r)); return { name: c.name, say: 'Fekete járvány! Mindenki elveszíti a katonái felét, az élen álló pedig a kétharmadát.' };
         case 'fire': setAll(E.sc_fire(ps)); return { name: c.name, say: 'Tűzvész! Minden fal meggyengült: a kőfalból fakerítés lett, a fakerítés pedig leégett.' };
-        case 'strike': R.mods.strike = true; return { name: c.name, say: 'Kovácssztrájk! Ebben a körben minden katona húsz arannyal drágább.' };
+        case 'strike': R.mods.strike = o.by || true; return { name: c.name, say: 'Kovácssztrájk! Ebben a körben minden katona húsz arannyal drágább.' };
         case 'famine': ps.forEach(p => { const q = this.P(p.id); q.gold -= Math.min(q.gold, 100, 10 * (q.a + q.s)); }); return { name: c.name, say: 'Éhínség! Mindenki katonánként tíz aranyat veszít.' };
-        case 'invasion': R.mods.invasion = true; return { name: c.name, say: 'Invázió! Minden várra a szokásosnál több támadó érkezik.' };
+        case 'invasion': R.mods.invasion = true; R.mods.invasionEx = o.by || null; return { name: c.name, say: 'Invázió! Minden várra a szokásosnál több támadó érkezik.' };
         case 'bandits': (R.mods.bandits ||= []).push(o.target); return { name: c.name, say: `Rablóbandák indultak ${tn} vára felé: most másfélszer annyi támadó jön rá!` };
         case 'sabotage': { const q = this.P(o.target); const mx = Math.max(...q.walls); if (mx > 0) q.walls[q.walls.indexOf(mx)]--; return { name: c.name, say: `Szabotőrök rongálták meg ${tn} falát!` }; }
         case 'fine': { const q = this.P(o.target), lost = Math.min(q.gold, 100); q.gold -= lost; return { name: c.name, say: lost ? `Pénzbírság! ${tn} ${lost} aranyat veszített.` : `Pénzbírság sújtotta ${tn} kincstárát, de üres ládából nem volt mit elvinni!` }; }
@@ -679,13 +676,13 @@
     }
 
     // ---------- haditervezés -> ostrom ----------
-    prices() {
-      const c = this.cfg, R = this.R, add = R.mods.strike ? 20 : 0, h = R.mods.halfWalls ? .5 : 1;
+    prices(pid) {
+      const c = this.cfg, R = this.R, add = R.mods.strike && R.mods.strike !== pid ? 20 : 0, h = R.mods.halfWalls ? .5 : 1;
       return { archer: c.archerCost + add, sword: c.swordCost + add, fence: Math.round(c.fenceCost * h), stone: Math.round(c.stoneCost * h), upgrade: Math.round(c.upgradeCost * h) };
     }
     wallCost(from, to, pr) { if (to <= from) return 0; if (from === 0 && to === 1) return pr.fence; if (from === 0 && to === 2) return pr.stone; return pr.upgrade; }
     sanitizePlan(p, raw) {
-      const R = this.R, pr = this.prices(), G = this.G;
+      const R = this.R, pr = this.prices(p.id), G = this.G;
       const plan = raw || {};
       let ba = Math.max(0, plan.buy?.a | 0), bs = Math.max(0, plan.buy?.s | 0);
       const free = R.freeUnits[p.id] || 0;
@@ -877,7 +874,7 @@
       }
     }
     botPlan(p) {
-      const pr = this.prices(), n = Math.floor(p.gold * .7 / pr.archer);
+      const pr = this.prices(p.id), n = Math.floor(p.gold * .7 / pr.archer);
       const ba = Math.round(n * .5), bs = n - ba;
       const walls = p.walls.slice(); if (this.G.round >= 2 && p.gold - n * pr.archer >= pr.fence) { const i = walls.indexOf(Math.min(...walls)); if (walls[i] === 0) walls[i] = 1; }
       let atk = null;
@@ -944,7 +941,7 @@
       if (G.phase === 'secret') {
         v.activeMission = R.missionAct[pid] ?? null;
         const o = R.offers[pid];
-        if (o) { const c = this.cardDef(o); v.letter = { real: true, kind: o.kind, name: c.name, text: c.text, cost: c.cost, reward: COUNCIL_REWARD[o.kind], decided: o.decided, accept: o.accept, target: o.target, affordable: p.gold >= c.cost }; }
+        if (o) { const c = this.cardDef(o); v.letter = { real: true, kind: o.kind, name: c.name, text: c.text, cost: c.cost, decided: o.decided, accept: o.accept, target: o.target, affordable: p.gold >= c.cost }; }
       }
       if (G.phase === 'minigame') v.mgResume = R.mgPartial[pid] || 0, v.mgSeed = R.mgSeed, v.mgStart = R.mgStart, v.mgSubmitted = R.mgScores[pid] != null, v.mgTarget = MG[R.mg].target, v.mgDuration = T.minigame * 1000 / this.speed;
       if (G.phase === 'mg_result') v.mgRaw = R.mgScores[pid], v.mgBase = this.cfg.baseIncome, v.mgBonusMax = this.cfg.skillIncomeMax, v.mgScale = R.mgScale;
@@ -952,9 +949,9 @@
       if (G.phase === 'tax_result') v.taxPaid = R.taxPay[pid];
       if (G.phase === 'tips') v.myTips = R.tips[pid] || [null, null];
       if (G.phase === 'treasury' || G.phase === 'treasury_result') v.myExit = R.tr.exits[pid] || null;
-      if (G.phase === 'council') v.councilMine = R.offers[pid] ? { accepted: !!R.offers[pid].accept, reward: COUNCIL_REWARD[R.offers[pid].kind] } : null;
+      if (G.phase === 'council') v.councilMine = R.offers[pid] ? { accepted: !!R.offers[pid].accept, kind: R.offers[pid].kind } : null;
       if (G.phase === 'planning') {
-        v.prices = this.prices(); v.freeUnits = R.freeUnits[pid] || 0; v.plan = R.plans[pid] || null;
+        v.prices = this.prices(pid); v.freeUnits = R.freeUnits[pid] || 0; v.plan = R.plans[pid] || null;
         v.embargo = (R.mods.embargo || []).includes(pid); v.gates = (R.mods.closedGates || []).includes(pid);
         v.pvp = G.round >= this.cfg.pvpFromRound; v.maxSend = this.cfg.maxSendPerPlayer;
         v.targets = this.active().filter(q => q.id !== pid).map(q => q.id);
