@@ -52,22 +52,32 @@
   const kuSpin = (t, st) => tri(Math.max(0, t - st) / 1000 * SPIN.rate, 4 * Math.PI) * 2 * Math.PI;
   const kuTip = (side, th) => { const [px, py] = KU.pivot[side], c = Math.cos(th) * KU.len, s = Math.sin(th) * KU.len; return [side ? px - c : px + c, py + s]; };
   // ================= GOLF (oldalnézet, 1280×720) =================
-  const GO = { g: 900, br: 9, tee: [[92, 343], [1188, 343]], cliffY: 352, cliffW: 180, water: 600, angMax: 75, angPer: 1667, powMin: 16, powMax: 184, powPer: 1400, vk: 5.3, iL: 420, iR: 860 };
+  const GO = { g: 900, br: 9, tee: [[92, 343], [1188, 343]], cliffY: 352, cliffW: 180, water: 600, angMax: 75, angPer: 1667, powMin: 16, powMax: 184, powPer: 1400, vk: 5.3, rest: 45 };
   const goAng = (t, t0) => tri(t - t0, GO.angPer) * GO.angMax;                    // fokban, 0…75 között leng
   const goPow = (t, t0) => GO.powMin + tri(t - t0, GO.powPer) * (GO.powMax - GO.powMin);
-  // a lyuk helye és a sziget formája a lyuk sorszámából (a telefon is ugyanígy számolja)
+  // felszínek: e = pattanás, fi = súrlódás becsapódáskor, roll = gördülési fékezés (px/s²)
+  const GO_SURF = [
+    { n: '🌱 Fű', e: .38, fi: .12, roll: 130, top: '#43a047', soil: '#8d6e63' },
+    { n: '🏖️ Homok — hamar megáll', e: .2, fi: .3, roll: 340, top: '#e8c77e', soil: '#b0896a' },
+    { n: '❄️ Hó — messzire gurul', e: .3, fi: .05, roll: 45, top: '#f4f8ff', soil: '#90a4ae' }];
+  // a lyuk helye, a sziget szélessége, magassága, domborzata és felszíne a lyuk sorszámából (a telefon is ugyanígy számolja)
   function goHole(seed, n) {
-    const r = mk(seed + 991 + n * 37), v = r.int(0, 4), hx = Math.round(500 + r() * 280);
-    const top = x => { const k = (x - GO.iL) / (GO.iR - GO.iL);
-      return [530, 560 - 60 * k, 500 + 60 * k, 545 - 70 * Math.sin(k * Math.PI), 495 + 60 * Math.sin(k * Math.PI)][v]; };
-    const hy = top(hx), isl = [[GO.iL, 720], [GO.iL, top(GO.iL)]];
-    for (let x = GO.iL + 20; x < hx - 14; x += 20) isl.push([x, top(x)]);
+    const r = mk(seed + 991 + n * 37), surf = n === 0 ? 0 : r.int(0, 2);
+    const iL = Math.round(360 + r() * 110), iR = Math.round(800 + r() * 110), W = iR - iL;
+    const base = 470 + r() * 75, tilt = (r() - .5) * 110, bumps = [];
+    for (let i = 0, nb = r.int(1, 3); i < nb; i++) bumps.push([iL + r() * W, (r() < .6 ? -1 : 1) * (25 + r() * 85), 35 + r() * 110]);   // hely, magasság (− = domb), szélesség
+    const top = x => { const k = (x - iL) / W; let y = base + tilt * (k - .5);
+      for (const [c, h, w] of bumps) { const q = (x - c) / w; y += h * Math.exp(-q * q); }
+      return clamp(y, 405, 565); };
+    const hx = Math.round(iL + 70 + r() * (W - 140)), hy = top(hx), isl = [[iL, 720], [iL, top(iL)]];
+    for (let x = iL + 16; x < hx - 14; x += 16) isl.push([x, top(x)]);
     isl.push([hx - 14, top(hx - 14)], [hx - 14, hy + 24], [hx + 14, hy + 24], [hx + 14, top(hx + 14)]);
-    for (let x = Math.ceil((hx + 15) / 20) * 20; x < GO.iR; x += 20) isl.push([x, top(x)]);
-    isl.push([GO.iR, top(GO.iR)], [GO.iR, 720]);
-    const segs = [[0, GO.cliffY, GO.cliffW, GO.cliffY], [GO.cliffW, GO.cliffY, GO.cliffW, 720], [1280 - GO.cliffW, GO.cliffY, 1280, GO.cliffY], [1280 - GO.cliffW, 720, 1280 - GO.cliffW, GO.cliffY]];
+    for (let x = Math.ceil((hx + 15) / 16) * 16; x < iR; x += 16) isl.push([x, top(x)]);
+    isl.push([iR, top(iR)], [iR, 720]);
+    const segs = [[0, GO.cliffY, GO.cliffW, GO.cliffY], [GO.cliffW, GO.cliffY, GO.cliffW, 720], [1280 - GO.cliffW, GO.cliffY, 1280, GO.cliffY], [1280 - GO.cliffW, 720, 1280 - GO.cliffW, GO.cliffY],
+      [0, -4000, 0, GO.cliffY], [1280, -4000, 1280, GO.cliffY]];                 // a képernyő széle fal: a labda nem tűnik el oldalt
     for (let i = 0; i < isl.length - 1; i++) segs.push([isl[i][0], isl[i][1], isl[i + 1][0], isl[i + 1][1]]);
-    return { v, hx, hy, isl, segs };
+    return { v: surf, S: GO_SURF[surf], iL, iR, hx, hy, isl, segs };
   }
 
   // ============================== BÍRÓ (tablet) ==============================
@@ -265,7 +275,7 @@
 
     // ---------------- GOLF ----------------
     init_golf() { this.hole = 0; this.T = goHole(this.seed, 0); this.gb = [0, 1].map(s => this.go_newBall(s, this.startAt)); }
-    go_newBall(s, t) { return { ph: 'aim', a0: t + 200, x: GO.tee[s][0], y: GO.tee[s][1], vx: 0, vy: 0, lock: 0, p0: 0, still: 0, wait: 0 }; }
+    go_newBall(s, t) { return { ph: 'aim', a0: t + 200, x: GO.tee[s][0], y: GO.tee[s][1], vx: 0, vy: 0, lock: 0, p0: 0, still: 0, wait: 0, tl: 0 }; }
     in_golf(side, down, t) {
       const B = this.gb[side];
       if (down && B.ph === 'aim' && t >= B.a0) { B.lock = goAng(t, B.a0); B.p0 = t; B.ph = 'pow'; }
@@ -280,15 +290,29 @@
         const B = this.gb[s];
         if (B.ph === 'wait') { if (t >= B.wait) this.gb[s] = this.go_newBall(s, t); continue; }
         if (B.ph !== 'fly') continue;
-        B.vy += GO.g * dt; B.x += B.vx * dt; B.y += B.vy * dt;
-        for (const g of this.T.segs) { const h = segHit(B.x, B.y, g[0], g[1], g[2], g[3]);
-          if (h.d < GO.br && h.d > 0) { const nx = (B.x - h.qx) / h.d, ny = (B.y - h.qy) / h.d; B.x = h.qx + nx * GO.br; B.y = h.qy + ny * GO.br; bounce(B, nx, ny, .38, 0, 0, .12); } }
-        const T = this.T;
-        if (Math.abs(B.x - T.hx) < 13 && B.y > T.hy + 6 && B.y < T.hy + 30) {   // a lyukban
-          this.score[s]++; this.ev.push({ t, k: 'hole', side: s }); B.ph = 'in'; this.pause = t + 1300; return;
+        // kis lépésekben (legfeljebb 4 px), hogy a gyors labda ne ugorhasson át a sziget felszínén
+        const T = this.T, S = T.S, n = Math.max(1, Math.ceil(hyp(B.vx, B.vy) * dt / 4)), h = dt / n;
+        let res = null;
+        for (let k = 0; k < n && !res; k++) {
+          B.vy += GO.g * h; B.x += B.vx * h; B.y += B.vy * h;
+          let tn = null;
+          for (const g of T.segs) { const c = segHit(B.x, B.y, g[0], g[1], g[2], g[3]);
+            if (c.d < GO.br && c.d > 0) { const nx = (B.x - c.qx) / c.d, ny = (B.y - c.qy) / c.d; B.x = c.qx + nx * GO.br; B.y = c.qy + ny * GO.br;
+              const vn = B.vx * nx + B.vy * ny;
+              if (vn < -GO.rest) bounce(B, nx, ny, S.e, 0, 0, S.fi);           // becsapódás: pattan
+              else if (vn < 0) { B.vx -= vn * nx; B.vy -= vn * ny; }          // gurul: a felszín mentén megy tovább
+              tn = [nx, ny]; } }
+          if (tn) { const tx = -tn[1], ty = tn[0], vt = B.vx * tx + B.vy * ty, d = Math.min(Math.abs(vt), S.roll * h) * Math.sign(vt);
+            B.vx -= d * tx; B.vy -= d * ty; }                                    // gördülési fékezés
+          if (Math.abs(B.x - T.hx) < 13 && B.y > T.hy + 6 && B.y < T.hy + 30) res = 'hole';
+          else if (B.y > GO.water) res = 'water';
         }
-        if (B.y > GO.water || B.x < -30 || B.x > 1310) { B.ph = 'wait'; B.wait = t + 700; this.ev.push({ t, k: 'water', side: s }); continue; }
-        if (hyp(B.vx, B.vy) < 22) { B.still += dt; if (B.still > .5) { B.ph = 'wait'; B.wait = t + 400; } } else B.still = 0;
+        if (res === 'hole') { this.score[s]++; this.ev.push({ t, k: 'hole', side: s }); B.ph = 'in'; this.pause = t + 1300; return; }
+        if (res === 'water') { B.ph = 'wait'; B.wait = t + 700; this.ev.push({ t, k: 'water', side: s }); continue; }
+        // csak akkor ér véget, ha a labda tényleg megállt (amíg gurul, megy tovább); végső határ 20 mp
+        B.tl = (B.tl || 0) + dt;
+        if (hyp(B.vx, B.vy) < 6) { B.still += dt; if (B.still > .6) { B.ph = 'wait'; B.wait = t + 500; } } else B.still = 0;
+        if (B.tl > 20) { B.ph = 'wait'; B.wait = t + 300; }
       }
     }
     bot_golf(side, t, sk, st) {
@@ -552,8 +576,8 @@
     [[260, 110], [620, 70], [900, 130]].forEach(([x, y]) => { circ(g, x, y, 34, '#fff'); circ(g, x + 40, y + 6, 28, '#fff'); circ(g, x - 36, y + 8, 24, '#fff'); });
     g.fillStyle = '#1e88e5'; g.fillRect(0, GO.water - 10, W, H); g.fillStyle = '#64b5f6'; g.fillRect(0, GO.water - 10, W, 8);
     [[0, GO.cliffW], [W - GO.cliffW, W]].forEach(([a, b]) => { g.fillStyle = '#795548'; g.fillRect(a, GO.cliffY, b - a, H); g.fillStyle = '#43a047'; g.fillRect(a, GO.cliffY - 8, b - a, 12); });
-    g.beginPath(); T.isl.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = '#8d6e63'; g.fill();
-    g.strokeStyle = '#43a047'; g.lineWidth = 10; g.beginPath(); T.isl.slice(1, -1).forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke();
+    g.beginPath(); T.isl.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = T.S.soil; g.fill();
+    g.strokeStyle = T.S.top; g.lineWidth = 10; g.beginPath(); T.isl.slice(1, -1).forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke();
     g.fillStyle = '#111'; g.fillRect(T.hx - 14, T.hy, 28, 24);
     g.fillStyle = '#eee'; g.fillRect(T.hx + 10, T.hy - 110, 4, 110); g.fillStyle = '#e53935'; g.beginPath(); g.moveTo(T.hx + 14, T.hy - 108); g.lineTo(T.hx + 62, T.hy - 94); g.lineTo(T.hx + 14, T.hy - 80); g.fill();
     const bars = [];
@@ -578,7 +602,8 @@
       g.fillStyle = '#000a'; g.fillRect(bx0 - 4, 196, 248, 46);
       const gr = g.createLinearGradient(bx0, 0, bx0 + 240, 0); gr.addColorStop(0, '#66bb6a'); gr.addColorStop(.6, '#ffeb3b'); gr.addColorStop(1, '#e53935'); g.fillStyle = gr; g.fillRect(bx0, 200, 240 * pw, 38); }
     [0, 1].forEach(side => { const left = (side === 0) !== flip; label(g, nm(o, side), left ? 96 : W - 96, 400, '#fff', 32); });
-    if (s.ev && t - s.ev.t < 1200) { const m = { hole: 'LYUK! ⛳', water: 'Csobban… 💦' }[s.ev.k]; if (m) label(g, (s.ev.side === o.me ? '' : nm(o, s.ev.side) + ': ') + m, W / 2, 250, '#ffeb3b', 48); }
+    if (T.v) label(g, T.S.n, W / 2, 680, '#fff', 30);
+    if (s.ev && t - s.ev.t < 1200) { const m = { hole: 'BETALÁLT! ⛳' }[s.ev.k]; if (m) label(g, (s.ev.side === o.me ? '' : nm(o, s.ev.side) + ': ') + m, W / 2, 250, '#ffeb3b', 48); }
   }
 
   root.KoronaParbaj = { Sim, Match, STEP, draw, SIZE, DUR, WIN, goAng, goPow, _KU: KU, _GO: GO, _goHole: goHole };

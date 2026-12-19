@@ -464,3 +464,16 @@ body.invv .topbar{display:none} body.invv #app{padding:0;max-width:none}
 .tablo .main>.hostbar,.tablo .main>.helpbox,.tablo .main>.narrcap{flex-shrink:0}
 
 .dover[hidden]{display:none}   /* a rejtett eredményréteg ne maradjon ott sötét sávként a pálya közepén */
+/* tablet gombsor (2026-12-17): a gombok SOHA nem nyomódnak össze a szövegük alá (különben a felirat kilóg a gombból);
+   ha nem fér el minden egy sorban, a gombsor két sorba törik, a nagy gomb jobbra marad */
+.hostbar{flex-wrap:wrap;row-gap:6px}
+.hostbar button{flex:0 0 auto;min-width:max-content}
+.hostbar .nextbtn{margin-left:auto;font-size:24px;padding:10px 24px}
+.hostbar #joinInfo{flex:1 1 90px;min-width:90px;line-height:1.2}
+.vvpcts button[data-p="1"]{font-size:19px}
+
+.grpb{display:inline-block;min-width:1.5em;padding:0 .35em;border-radius:8px;color:#111;text-align:center;font-size:.9em}
+.ctgrps{font-size:20px;margin:6px 0}.nw{white-space:nowrap}
+.ctwhy{text-align:left;font-size:19px;background:#ffffff0d;border-radius:14px;padding:10px 16px;margin:8px 0}
+.ctwhy ul{margin:.3em 0;padding-left:1.3em}.ctwhy li{margin:.25em 0}
+.ctbox{max-height:96vh;overflow:auto}

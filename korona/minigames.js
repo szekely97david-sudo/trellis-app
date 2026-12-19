@@ -25,11 +25,11 @@
       shownAt: 0,
       shown() { this.shownAt = performance.now(); },   // új feladat jelent meg: az ezután 150 ms-on belül kezdett érintés nem számít (dupla koppintás)
       // érintés a body gombjain: felengedéskor értékel, ha az ujj nem mozdult el (görgetés) és nem a feladatváltás pillanatában kezdődött
-      tap(fn) {
-        let d = null;
-        f.body.onpointerdown = e => { const b = e.target.closest('button[data-i]'); d = b ? { b, x: e.clientX, y: e.clientY, t: performance.now() } : null; };
-        f.body.onpointercancel = () => { d = null; };
-        f.body.onpointerup = e => { const q = d; d = null; if (!q || !q.b.isConnected) return;
+      tap(fn) {   // ujjanként külön követjük (gyors, egymásra csúszó koppintásnál se vesszen el egy sem)
+        const d = new Map();
+        f.body.onpointerdown = e => { const b = e.target.closest('button[data-i]'); if (b) d.set(e.pointerId, { b, x: e.clientX, y: e.clientY, t: performance.now() }); else d.delete(e.pointerId); };
+        f.body.onpointercancel = e => { d.delete(e.pointerId); };
+        f.body.onpointerup = e => { const q = d.get(e.pointerId); d.delete(e.pointerId); if (!q || !q.b.isConnected) return;
           if (Math.hypot(e.clientX - q.x, e.clientY - q.y) > 16 || q.t < api.shownAt + 150) return;
           fn(q.b); };
       },
@@ -112,13 +112,16 @@
         while (path.length < len) { path.push(cur); const nb = [cur - 4, cur + 4, cur % 4 ? cur - 1 : -1, cur % 4 < 3 ? cur + 1 : -1].filter(x => x >= 0 && x < 16 && !path.includes(x)); cur = nb.length ? r.pick(nb) : r.int(0, 15); if (path.includes(cur)) cur = [...Array(16).keys()].find(x => !path.includes(x)); }
         pos = 0; show();
       }
+      // a rácsot egyszer építjük fel, utána csak a mezők jelölése változik (újraépítéskor a gyors második koppintás elveszett)
       function grid(cls = {}, msg) {
-        api.body.innerHTML = `<p class="center muted">${msg || (showing ? 'Jegyezd meg az útvonalat!' : 'Érintsd vissza sorrendben!')} (${len} mező)</p><div class="pathgrid">${Array.from({ length: 16 }, (_, i) => `<button data-i="${i}" class="${cls[i]?.c || ''}">${cls[i]?.t || ''}</button>`).join('')}</div>`;
-        if (!showing) api.shown();
+        let g = api.body.querySelector('.pathgrid');
+        if (!g) { api.body.innerHTML = `<p class="center muted"></p><div class="pathgrid">${Array.from({ length: 16 }, (_, i) => `<button data-i="${i}"></button>`).join('')}</div>`; g = api.body.querySelector('.pathgrid'); }
+        api.body.querySelector('p').textContent = `${msg || (showing ? 'Jegyezd meg az útvonalat!' : 'Érintsd vissza sorrendben!')} (${len} mező)`;
+        g.querySelectorAll('button').forEach((b, i) => { b.className = cls[i]?.c || ''; b.textContent = cls[i]?.t || ''; });
       }
       function show() {
         showing = true; let k = 0; const step = Math.max(550, 800 - (len - 3) * 50);
-        const lit = () => { if (k > path.length) return; const cls = {}; if (k < path.length) cls[path[k]] = { c: 'lit', t: k + 1 }; grid(cls); k++; if (k <= path.length) api.after(step, lit); else { showing = false; grid(); } };
+        const lit = () => { if (k > path.length) return; const cls = {}; if (k < path.length) cls[path[k]] = { c: 'lit', t: k + 1 }; grid(cls); k++; if (k <= path.length) api.after(step, lit); else { showing = false; grid(); api.shown(); } };
         lit();
       }
       function tap(i) {

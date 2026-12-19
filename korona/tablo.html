@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>A Korona Ára — Tábla</title><link rel="stylesheet" href="style.css?v=20261216c"><link rel="manifest" href="tablo.webmanifest"><link rel="apple-touch-icon" href="ikon-192.png">
+<title>A Korona Ára — Tábla</title><link rel="stylesheet" href="style.css?v=20261219a"><link rel="manifest" href="tablo.webmanifest"><link rel="apple-touch-icon" href="ikon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0c121b"></head>
 <body class="tablopage">
 <div class="rotatehint"><div style="font-size:90px">🔄</div>Fordítsd el a tabletet fekvő helyzetbe.</div>
@@ -27,7 +27,7 @@
   </div>
   <div class="board" id="board"></div>
 </div>
-<script src="engine.js?v=20261216c"></script><script src="abrak.js?v=20261216c"></script><script src="help.js?v=20261216c"></script><script src="vegvar.js?v=20261216c"></script><script src="game.js?v=20261216c"></script><script src="firebase-config.js?v=20261216c"></script><script src="net.js?v=20261216c"></script><script src="qr.js?v=20261216c"></script><script src="parbaj.js?v=20261216c"></script><script src="kozvetlen.js?v=20261216c"></script><script src="ostrom.js?v=20261216c"></script>
+<script src="engine.js?v=20261219a"></script><script src="abrak.js?v=20261219a"></script><script src="help.js?v=20261219a"></script><script src="vegvar.js?v=20261219a"></script><script src="game.js?v=20261219a"></script><script src="firebase-config.js?v=20261219a"></script><script src="net.js?v=20261219a"></script><script src="qr.js?v=20261219a"></script><script src="parbaj.js?v=20261219a"></script><script src="kozvetlen.js?v=20261219a"></script><script src="ostrom.js?v=20261219a"></script>
 <script>
 'use strict';
 const qs = new URLSearchParams(location.search);
@@ -41,7 +41,7 @@ const net = KoronaNet.open(room, 'host');
 const C = Korona.COLORS, SIDES = Korona.SIDES, SHORT = ['É', 'K', 'D', 'Ny'];
 // mentett játék folytatása (a tablet frissítése után)
 let gm = null;
-let ctest = null, directOn = (() => { try { return localStorage.getItem('korona-direct') !== '0'; } catch (e) { return true; } })();   // kapcsolatpróba, közvetlen kapcsolat (lent)
+let ctest = null; const directOn = true;   // kapcsolatpróba; a közvetlen kapcsolatot mindig megpróbáljuk (ha nem jön létre, a szerveren át megy — nincs mit kapcsolgatni)
 try { const s = localStorage.getItem(SAVE); if (s) gm = Korona.GameMaster.restore(s, { onChange: publish, hasClip: id => clipSet.has(id) }); } catch (e) { console.warn('Mentés nem tölthető', e); }
 const fresh = !gm;
 if (!gm) gm = new Korona.GameMaster({ speed, seed: qs.get('seed') ? +qs.get('seed') : undefined, onChange: publish, hasClip: id => clipSet.has(id) });
@@ -171,7 +171,7 @@ net.onAction((token, action) => {
     if (action.type === 'vvSel') { if (t >= V.startAt) vvSim.touch(pi); return; }   // kijelölte a tornyát: a várkapitány átadja az irányítást
     // elutasítás: rajt előtt, lezárás után, vagy ha a kérés túl régen indult (kapcsolatkimaradás után ne induljon el egy régi roham)
     const why = t < V.startAt ? 'early' : (V.stopReq || t >= V.endAt) ? 'done' : (action.at && t - action.at > 6000) ? 'late'
-      : vvSim.cmd(pi, action.f | 0, action.t | 0, [.25, .5, .75].includes(action.pct) ? action.pct : .5);
+      : vvSim.cmd(pi, action.f | 0, action.t | 0, [.25, .5, .75, 1].includes(action.pct) ? action.pct : .5);
     vvSim.ack[pi] = [action.id | 0, why === true ? 'ok' : why]; vvLast = 0; return;
   }
   gm.handle(token, action);
@@ -228,14 +228,16 @@ function nextLabel() {
 function ctestStart() {
   const hum = gm.G.players.filter(p => !p.isBot && p.token);
   if (!hum.length) { alert('Előbb lépjenek be a telefonok (QR-kód), aztán indítsd a próbát.'); return; }
+  // mindenki mindenkivel: így kiderül, ki kit lát közvetlenül (a párbajban bárki bárkivel kerülhet össze)
   const n = hum.map(p => p.token), pairs = [];
-  for (let i = 0; i < n.length; i += 2) { if (n[i + 1]) pairs.push([n[i], n[i + 1]]); else if (n.length > 1) pairs.push([n[i], n[0]]); else pairs.push([n[i]]); }
-  ctest = { id: Date.now(), pairs, res: {}, at: Date.now() };
+  for (let i = 0; i < n.length; i++) for (let j = i + 1; j < n.length; j++) pairs.push([n[i], n[j]]);
+  if (n.length === 1) pairs.push([n[0]]);
+  const c = ctest = { id: Date.now(), pairs, res: {}, at: Date.now(), tab: null };
+  if (window.KoronaDirect) KoronaDirect.probe().then(r => { if (ctest === c) { c.tab = r; ctestShow(); } }).catch(() => {});
   publish(); ctestShow();
 }
 function ctestResult(token, a) { if (!ctest || a.id !== ctest.id) return; ctest.res[token] = a; ctestShow(); }
 function ctestClose() { ctest = null; document.getElementById('ctestOv')?.remove(); publish(); }
-function ctestToggle() { directOn = !directOn; localStorage.setItem('korona-direct', directOn ? '1' : '0'); publish(); ctestShow(); }
 // a böngésző által jelzett hálózat: Androidos Chrome-ban wifi / cellular; egy telefon hotspotjára kötve „Wi-Fi”-t mutat
 function netLbl(nt) {
   if (!nt || !nt.type && !nt.eff) return '<span class="muted">nem tudni</span>';
@@ -243,36 +245,81 @@ function netLbl(nt) {
   const slow = nt.eff === '2g' || nt.eff === 'slow-2g';
   return t + (slow ? ' <span class="red">(lassú)</span>' : '');
 }
+// A hálózatok betűt kapnak (A, B, …): akik ugyanazon az internet-címen jönnek ki (ugyanaz a router / hotspot), egy betű.
+// A Wi-Fi nevét a böngésző nem árulja el, ezért így ismerjük fel, ki van egy hálózaton.
+const GRP_COL = ['#4fc3f7', '#ffb74d', '#ba68c8', '#81c784', '#e57373', '#fff176'];
+function ctestGroups() {
+  const L = {}, list = [], add = (g, who) => { if (!g) return; if (!(g in L)) { L[g] = list.length; list.push({ g, who: [] }); } list[L[g]].who.push(who); };
+  add(ctest.tab?.grp, '📺 Tablet');
+  gm.G.players.filter(p => !p.isBot).forEach(p => add(ctest.res[p.token]?.pr?.grp, esc(p.name)));
+  const badge = g => g && g in L ? `<b class="grpb" style="background:${GRP_COL[L[g] % GRP_COL.length]}">${String.fromCharCode(65 + L[g])}</b>` : '';
+  return { list, badge, idx: L };
+}
+// miért nem jött létre a közvetlen kapcsolat két telefon között
+function ctestWhy(a, b) {
+  const ra = ctest.res[a], rb = ctest.res[b], da = ra?.dir?.find(d => d.to === b), db = rb?.dir?.find(d => d.to === a);
+  if (da?.ok || db?.ok) return 'ok';
+  if (!ra || !rb) return 'wait';
+  if (!(da?.sig || db?.sig)) return 'sig';
+  const ga = ra.pr?.grp, gb = rb.pr?.grp;
+  if (ga && gb) return ga === gb ? 'router' : 'diff';
+  return 'unk';
+}
 function ctestShow() {
   if (!ctest) return;
   let ov = document.getElementById('ctestOv');
   if (!ov) { ov = document.createElement('div'); ov.id = 'ctestOv'; ov.className = 'rulesov ctestov'; document.body.appendChild(ov); }
-  const hum = gm.G.players.filter(p => !p.isBot), byTok = t => hum.find(p => p.token === t), el = Date.now() - ctest.at;
+  const hum = gm.G.players.filter(p => !p.isBot), byTok = t => hum.find(p => p.token === t), el = Date.now() - ctest.at, G = ctestGroups();
   const rows = hum.map(p => {
     const r = ctest.res[p.token], wait = el < 30000 ? '<span class="muted">⏳ mér…</span>' : '<span class="red">📵 nem válaszolt</span>';
     const srv = r ? (r.srv ? `<b class="${r.srv.med > 250 ? 'red' : r.srv.med > 150 ? 'gold' : 'green'}">${r.srv.med} ms</b>` : '<span class="red">nem érte el</span>') : wait;
-    const dir = !r ? wait : !r.dir.length ? '<span class="muted">— (nincs párja)</span>' : r.dir.map(d => { const o = byTok(d.to);
-      return d.ok ? `<b class="green">⚡ ${d.med} ms</b> <span class="muted">(${esc(o?.name || '?')}${d.loss > 5 ? `, ${d.loss}% elveszett` : ''})</span>` : `<span class="gold">✖ nem jött létre</span> <span class="muted">(${esc(o?.name || '?')})</span>`; }).join('<br>');
-    return `<tr><td style="border-left:8px solid ${C[p.color].hex}">${esc(p.name)}</td><td>${r ? netLbl(r.nt) : wait}</td><td>${srv}</td><td>${dir}</td></tr>`;
+    const dir = !r ? wait : !r.dir.length ? '<span class="muted">— (nincs kivel)</span>' : r.dir.map(d => { const o = byTok(d.to);
+      return d.ok ? `<span class="nw"><b class="green">⚡ ${esc(o?.name || '?')}</b> <span class="muted">${d.med} ms${d.loss > 5 ? `, ${d.loss}% elveszett` : ''}</span></span>` : `<span class="nw gold">✖ ${esc(o?.name || '?')}</span>`; }).join(' · ');
+    return `<tr><td style="border-left:8px solid ${C[p.color].hex}">${esc(p.name)}</td><td>${r ? netLbl(r.nt) + ' ' + G.badge(r.pr?.grp) : wait}</td><td>${srv}</td><td>${dir}</td></tr>`;
   }).join('');
   const R = hum.map(p => ctest.res[p.token]).filter(Boolean), all = R.length === hum.length;
   const dirAll = R.flatMap(r => r.dir), dirOk = dirAll.length && dirAll.every(d => d.ok && d.p95 < 90 && d.loss <= 10), dirSome = dirAll.some(d => d.ok);
   const srvMax = Math.max(0, ...R.map(r => r.srv?.med || 999));
-  let verdict = '<p class="muted">Mindjárt kész… (kb. 15 mp)</p>';
+  // páronként: az ellenfél mozdulata ennyi alatt ér át MOST (ha van közvetlen kapcsolat, azon; különben a szerveren át),
+  // és mennyi lenne közvetlen kapcsolat NÉLKÜL (telefon → szerver → telefon ≈ a két oda-vissza idő átlaga)
+  const pairInfo = ctest.pairs.filter(pr => pr.length === 2).map(([a, b]) => {
+    const ra = ctest.res[a], rb = ctest.res[b]; if (!ra || !rb) return null;
+    const dd = [ra.dir?.find(d => d.to === b), rb.dir?.find(d => d.to === a)].filter(d => d && d.ok);
+    const srv = ra.srv && rb.srv ? Math.round((ra.srv.med + rb.srv.med) / 2) : null;
+    const dir = dd.length ? Math.round(Math.min(...dd.map(d => d.med)) / 2) : null;
+    return { a, b, srv, dir, now: dir != null && (srv == null || dir < srv) ? dir : srv };
+  }).filter(Boolean);
+  const nowMax = pairInfo.length ? Math.max(...pairInfo.map(x => x.now ?? 999)) : null;
+  // a sikertelen párok, okonként
+  const why = { router: [], diff: [], sig: [], unk: [] };
+  if (directOn) ctest.pairs.filter(pr => pr.length === 2).forEach(([a, b]) => { const w = ctestWhy(a, b); if (why[w]) why[w].push(`${esc(byTok(a)?.name || '?')} – ${esc(byTok(b)?.name || '?')}`); });
+  let verdict = '<p class="muted">Mindjárt kész… (kb. 15 mp)</p>', reasons = '';
   if (all || el > 30000) {
     if (!R.length) verdict = '<p class="red">Egy telefon sem válaszolt. Nyitva van rajtuk a játék?</p>';
-    else if (directOn && dirOk) verdict = `<p class="green" style="font-size:30px">⚡ Szuper! A telefonok közvetlenül látják egymást.</p><p>A párbajok gyorsak lesznek: az ellenfél mozdulata ~${Math.max(...dirAll.map(d => d.med))} ms alatt ér át.</p>`;
-    else if (srvMax <= 200) verdict = `<p class="green" style="font-size:30px">☁️ Jó lesz, a szerveren át.</p><p>${directOn ? (dirSome ? 'A közvetlen kapcsolat csak néhány telefonnál jött létre; ' : 'A közvetlen kapcsolat nem jött létre (ez a hotspot / router nem engedi); ') : ''}a saját mozdulatod így is azonnali, az ellenfélé kb. ${Math.round(srvMax)} ms alatt ér át — a játék ezt kisimítja.</p>`;
-    else verdict = `<p class="red" style="font-size:30px">⚠️ Lassú a net (${Math.round(srvMax)} ms).</p><p>A párbaj menni fog, de az ellenfél mozgása akadozhat. Tegyétek a telefonokat közelebb a hotspothoz, kapcsoljátok ki a letöltéseket, és mérjetek újra.</p>`;
+    else if (dirOk) verdict = `<p class="green" style="font-size:30px">⚡ Szuper! A telefonok közvetlenül látják egymást.</p><p>A párbajok gyorsak lesznek: az ellenfél mozdulata legfeljebb ~${nowMax ?? Math.round(Math.max(...dirAll.map(d => d.med)) / 2)} ms alatt ér át (közvetlen kapcsolat nélkül ~${Math.round(srvMax)} ms lenne).</p>`;
+    else if (srvMax <= 200) verdict = `<p class="green" style="font-size:30px">☁️ Jó lesz, a szerveren át.</p><p>${directOn ? (dirSome ? 'A közvetlen kapcsolat csak néhány párnál jött létre (lent, hogy miért). ' : 'A közvetlen kapcsolat nem jött létre (lent, hogy miért). ') : ''}A saját mozdulatod így is azonnali, az ellenfélé kb. ${nowMax ?? Math.round(srvMax)} ms alatt ér át — a játék ezt kisimítja.</p>`;
+    else verdict = `<p class="red" style="font-size:30px">⚠️ Lassú a net (${Math.round(srvMax)} ms).</p><p>A párbaj menni fog, de az ellenfél mozgása akadozhat. Tegyétek a telefonokat közelebb a routerhez / hotspothoz, kapcsoljátok ki a letöltéseket, és mérjetek újra.</p>`;
+    const li = (k, t) => why[k].length ? `<li><b>${why[k].join(', ')}</b>: ${t}</li>` : '';
+    reasons = li('router', 'egy hálózaton vagytok, mégsem találják meg egymást a telefonok. A böngésző biztonsági okból elrejti a telefon helyi címét, és ez a router nem segít egymásra találni (és a közös internet-címen át sem fordítja vissza a forgalmat). Sok otthoni routernél ez így van, nem rajtatok múlik. Vendég-Wi-Fi-n biztosan nem megy; egy telefon hotspotjával vagy másik routerrel érdemes újra mérni.')
+      + li('diff', 'nem ugyanazon a hálózaton vagytok (más betű — pl. az egyik mobilneten van). Ha közvetlen kapcsolatot szeretnétek, kapcsolódjatok ugyanarra a Wi-Fi-re.')
+      + li('sig', 'a kapcsolat felépítéséhez szükséges üzenet sem ért át a szerveren. Valószínűleg régiek a szerver szabályai: a database.rules.json-t (benne a „sig” ágat) újra be kell másolni a Firebase-konzolba.')
+      + li('unk', 'nem derült ki, egy hálózaton vagytok-e (a telefon nem érte el a címfelismerőt).');
+    if (reasons) reasons = `<div class="ctwhy"><b>Miért nem jött létre a közvetlen kapcsolat?</b><ul>${reasons}</ul><p class="muted small">Ez csak gyorsítás: nélküle is minden működik, a szerveren át.</p></div>`;
   }
-  ov.innerHTML = `<div class="ctbox"><h1>📶 Kapcsolatpróba</h1><p class="muted">Minden telefon megméri a szervert és a közvetlen kapcsolatot a párjával, közben mindenki egyszerre küld adatot, mint egy párbajban.</p>
+  const ms = v => v == null ? '<span class="muted">—</span>' : `<b class="${v > 125 ? 'red' : v > 75 ? 'gold' : 'green'}">${v} ms</b>`;
+  const pairTab = pairInfo.length ? `<table class="cttab ctpairs"><tr><th>Párbaj-pár</th><th>Most</th><th>Közvetlen kapcsolat nélkül</th></tr>${pairInfo.map(x =>
+    `<tr><td>${esc(byTok(x.a)?.name || '?')} – ${esc(byTok(x.b)?.name || '?')}</td><td>${x.dir != null && x.now === x.dir ? '⚡ ' : '☁️ '}${ms(x.now)}</td><td>☁️ ${ms(x.srv)}</td></tr>`).join('')}</table>
+    <p class="muted small" style="margin:2px 0 8px">Ennyi idő alatt ér át az ellenfél mozdulata. A játék magától a gyorsabbat használja: ha a közvetlen kapcsolat létrejön, azon; ha nem, a szerveren át. Nincs mit beállítani.</p>` : '';
+  const grps = G.list.length ? `<p class="ctgrps">${G.list.map(x => `<span class="nw">${G.badge(x.g)} ${x.who.join(', ')}</span>`).join(' &nbsp; ')}</p>` : '';
+  ov.innerHTML = `<div class="ctbox"><h1>📶 Kapcsolatpróba</h1><p class="muted">Minden telefon megméri a szervert, és megpróbál közvetlenül kapcsolódni a többi telefonhoz, közben mindenki egyszerre küld adatot, mint egy párbajban.</p>
     <p style="font-size:18px;margin:6px 0">ℹ️ <b>Nem kell egy hálózaton lenni.</b> Minden eszköz az interneten át a közös játékszerverhez kapcsolódik — Wi-Fi-n vagy mobilneten, mindegy.
-    A tablet nem hotspot, hanem a játékvezető és a bíró. A közvetlen kapcsolat (⚡) csak gyorsítja a párbajt, ha két telefon látja egymást (pl. ugyanazon a hotspoton).</p>
+    A közvetlen kapcsolat (⚡) csak gyorsítja a párbajt, ha két telefon látja egymást. A betű (A, B…) a hálózatot jelöli: akik ugyanazon a routeren / hotspoton vannak, egy betűt kapnak
+    (a Wi-Fi nevét a telefon nem árulja el, ezért a játék magától ismeri fel).</p>
+    ${grps}
     <table class="cttab"><tr><th>Játékos</th><th>Hálózat</th><th>Szerver (oda-vissza)</th><th>Közvetlen kapcsolat</th></tr>
-    <tr><td style="border-left:8px solid #888">📺 Tablet</td><td>${netLbl(navigator.connection ? { type: navigator.connection.type || '', eff: navigator.connection.effectiveType || '' } : null)}</td><td colspan="2" class="muted">${navigator.onLine ? 'online' : '<span class="red">nincs internet</span>'}</td></tr>${rows}</table>
-    <div class="ctverdict">${verdict}</div>
-    <div class="row" style="justify-content:center;gap:14px;margin-top:14px"><button onclick="ctestToggle()">${directOn ? '⚡ Közvetlen kapcsolat: BE' : '☁️ Közvetlen kapcsolat: KI (csak szerver)'}</button>
-    <button onclick="ctestStart()">🔁 Újra mérem</button><button class="primary" onclick="ctestClose()">✔ Kész</button></div></div>`;
+    <tr><td style="border-left:8px solid #888">📺 Tablet</td><td>${netLbl(navigator.connection ? { type: navigator.connection.type || '', eff: navigator.connection.effectiveType || '' } : null)} ${G.badge(ctest.tab?.grp)}</td><td colspan="2" class="muted">${navigator.onLine ? 'online' : '<span class="red">nincs internet</span>'}</td></tr>${rows}</table>
+    <div class="ctverdict">${verdict}</div>${pairTab}${reasons}
+    <div class="row" style="justify-content:center;gap:14px;margin-top:14px"> <button onclick="ctestStart()">🔁 Újra mérem</button><button class="primary" onclick="ctestClose()">✔ Kész</button></div></div>`;
 }
 setInterval(() => { if (ctest && Date.now() - ctest.at < 32000) ctestShow(); }, 1000);
 document.getElementById('btnNet').onclick = () => ctestStart();

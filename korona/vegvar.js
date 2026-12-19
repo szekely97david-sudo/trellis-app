@@ -24,7 +24,7 @@
     speed: 110,           // menetsebesség (világ-egység / mp)
     raidPts: 6, stunMs: 8000, restart: 6,   // fővár kiürítése: a támadónak +6 🚩, a vár 8 mp-ig füstöl, aztán 6 katonával újraindul
     startMin: 14, startMax: 35,             // kezdő katona a fővárban (a minijátékban legjobb 14, a leggyengébb 35)
-    idleHelp: 15000,      // ennyi tétlenség után a várkapitány segít
+    idleHelp: 0,          // várkapitány (tétlen ember helyett gépi döntés): 0 = kikapcsolva (2026-12-19: mindenki maga játsszon)
     step: 100,
     // jutalom a helyezés szerint (8 fős táblázat; kevesebb főnél arányosan választunk sort): [⭐, íjász, kardos]
     reward: [[20, 2, 3], [15, 2, 2], [12, 1, 2], [9, 2, 1], [6, 1, 1], [4, 1, 1], [2, 1, 0], [0, 1, 0]],
@@ -83,15 +83,15 @@
     touch(pi) { if (pi >= 0 && pi < this.lastCmd.length) { this.lastCmd[pi] = this.t; this.helped[pi] = false; } }
     rush(t = this.t) { return this.endAt - t <= this.rushMs; }
     dist(a, b) { const A = this.map.nodes[a], B = this.map.nodes[b]; return hyp(A.x - B.x, A.y - B.y); }
-    // parancs: pi játékos, f → t, pct: a katonák hányad része (negyed / fele / háromnegyed); legalább 1 otthon marad
+    // parancs: pi játékos, f → t, pct: a katonák hányad része (negyed / fele / háromnegyed: legalább 1 otthon marad; 1 = mind megy)
     // visszaad: true, vagy az elutasítás oka ('done' | 'own' | 'path' | 'stun' | 'few')
     cmd(pi, f, t, pct = .5, auto = false) {
       const M = this.map; if (this.done) return 'done';
       if (this.own[f] !== pi) return 'own';
       if (!M.adj[f] || !M.adj[f].includes(t)) return 'path';
       if (this.stun[f] > this.t) return 'stun';
-      const have = Math.floor(this.cnt[f]); if (have < 2) return 'few';
-      const k = clamp(Math.floor(have * pct), 1, have - 1);
+      const all = pct >= 1, have = Math.floor(this.cnt[f]); if (have < (all ? 1 : 2)) return 'few';
+      const k = all ? have : clamp(Math.floor(have * pct), 1, have - 1);
       this.cnt[f] -= k;
       const ms = this.dist(f, t) / CFG.speed * 1000;
       this.groups.push({ id: ++this.gid, o: pi, f, t, n: k, t0: this.t, t1: this.t + ms });
@@ -125,7 +125,7 @@
       // gépi játékosok (emberi tempóban: 6–10 mp-enként egy döntés) és a várkapitány (tétlen ember helyett)
       this.players.forEach((p, i) => {
         if (p.bot != null) { if (this.t >= this.botNext[i]) { this.botNext[i] = this.t + 6000 + (1 - p.bot) * 4000; this.ai(i, p.bot, false); } return; }
-        if (this.t - this.lastCmd[i] >= CFG.idleHelp && this.t >= this.helpNext[i]) { this.helped[i] = true; this.helpNext[i] = this.t + 4000; this.ai(i, .55, true); }
+        if (CFG.idleHelp > 0 && this.t - this.lastCmd[i] >= CFG.idleHelp && this.t >= this.helpNext[i]) { this.helped[i] = true; this.helpNext[i] = this.t + 4000; this.ai(i, .55, true); }
       });
     }
     arrive(g) {
@@ -226,18 +226,41 @@
     // utak
     const own = snap ? snap.n.map(a => a[0]) : map.nodes.map(nd => nd.type === 'home' ? nd.slot : -1);
     g.lineCap = 'round';
+    // amelyik úton sereg vonul, az a küldő színét kapja (a legutóbb indult sereg színét), a közepén a menetirányba futó szaggatott csík
+    const busy = {};
+    if (snap) for (const q of snap.g) { const [, ow, f, to, , t0] = q, kk = Math.min(f, to) + ':' + Math.max(f, to); if (!busy[kk] || busy[kk][3] < t0) busy[kk] = [ow, f, to, t0]; }
     for (const [a, b] of map.edges) {
-      const [x1, y1] = S(map.nodes[a].x, map.nodes[a].y), [x2, y2] = S(map.nodes[b].x, map.nodes[b].y);
+      const [x1, y1] = S(map.nodes[a].x, map.nodes[a].y), [x2, y2] = S(map.nodes[b].x, map.nodes[b].y), bz = busy[Math.min(a, b) + ':' + Math.max(a, b)];
       g.strokeStyle = '#a1887f'; g.lineWidth = Math.max(5, 16 * z); g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
-      g.strokeStyle = '#d7ccc8'; g.lineWidth = Math.max(2, 7 * z); g.stroke();
+      if (bz) {
+        const c = o.hex[bz[0]] || '#888', fw = bz[1] === a;
+        g.strokeStyle = c; g.lineWidth = Math.max(5, 14 * z); g.stroke();
+        g.beginPath(); fw ? (g.moveTo(x1, y1), g.lineTo(x2, y2)) : (g.moveTo(x2, y2), g.lineTo(x1, y1));
+        const dl = Math.max(8, 18 * z); g.setLineDash([dl, dl]); g.lineDashOffset = -(o.now / 25) * Math.max(.5, z); g.strokeStyle = '#ffffffaa'; g.lineWidth = Math.max(2, 5 * z); g.stroke(); g.setLineDash([]);
+      } else { g.strokeStyle = '#d7ccc8'; g.lineWidth = Math.max(2, 7 * z); g.stroke(); }
     }
     // kijelölés: a szomszédok felé világító nyíl
     if (o.sel >= 0 && snap) {
       const [sx, sy] = S(map.nodes[o.sel].x, map.nodes[o.sel].y);
       for (const t of map.adj[o.sel]) {
         const [tx, ty] = S(map.nodes[t].x, map.nodes[t].y), col = own[t] === o.me ? '#43a047' : own[t] < 0 ? '#f9a825' : '#e53935';
-        g.strokeStyle = col; g.globalAlpha = .55 + .35 * Math.sin(o.now / 150); g.lineWidth = Math.max(6, 14 * z);
+        if (o.aim && o.aim.to >= 0 && o.aim.to !== t) continue;          // húzás közben csak a kiszemelt út látszik
+        g.strokeStyle = col; g.globalAlpha = .6; g.lineWidth = Math.max(6, 14 * z);
         g.beginPath(); g.moveTo(sx, sy); g.lineTo(tx, ty); g.stroke(); g.globalAlpha = 1;
+      }
+    }
+    // húzott nyíl: a kijelölt toronyból az ujj felé; ha egy szomszéd fölött van, rápattan
+    if (o.aim && o.sel >= 0) {
+      const [sx, sy] = S(map.nodes[o.sel].x, map.nodes[o.sel].y);
+      let ex = o.aim.X, ey = o.aim.Y, col = '#ffffff';
+      if (o.aim.to >= 0) { [ex, ey] = S(map.nodes[o.aim.to].x, map.nodes[o.aim.to].y); col = own[o.aim.to] === o.me ? '#43a047' : own[o.aim.to] < 0 ? '#f9a825' : '#e53935'; }
+      const ang = Math.atan2(ey - sy, ex - sx), L = hyp(ex - sx, ey - sy), rr = o.aim.to >= 0 ? Math.max(o.minR || 22, TYPES[map.nodes[o.aim.to].type].r * z) + 6 : 0;
+      const hx = ex - Math.cos(ang) * rr, hy = ey - Math.sin(ang) * rr, hs = Math.max(18, 30 * k);
+      if (L > 10) {
+        g.strokeStyle = '#000a'; g.lineWidth = Math.max(10, 20 * k) + 6; g.beginPath(); g.moveTo(sx, sy); g.lineTo(hx - Math.cos(ang) * hs * .6, hy - Math.sin(ang) * hs * .6); g.stroke();
+        g.strokeStyle = col; g.lineWidth = Math.max(10, 20 * k); g.stroke();
+        g.fillStyle = col; g.strokeStyle = '#000a'; g.lineWidth = 3; g.beginPath(); g.moveTo(hx, hy);
+        g.lineTo(hx - Math.cos(ang - .5) * hs * 1.3, hy - Math.sin(ang - .5) * hs * 1.3); g.lineTo(hx - Math.cos(ang + .5) * hs * 1.3, hy - Math.sin(ang + .5) * hs * 1.3); g.closePath(); g.fill(); g.stroke();
       }
     }
     // vonuló csapatok (a saját időből számolva: simán haladnak)
