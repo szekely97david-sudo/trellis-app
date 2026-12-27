@@ -82,7 +82,7 @@ const demo=['localhost','127.0.0.1'].includes(location.hostname)&&new URLSearchP
 let kulcs=location.hash.slice(1);
 const jo=k=>/^[a-z0-9]{24,64}$/.test(k||'');
 try{if(jo(kulcs))localStorage.setItem('filmlista-kulcs',kulcs);else kulcs=localStorage.getItem('filmlista-kulcs')}catch(e){}
-const FULEK=[['uj','Új'],['erdekel','Érdekel'],['talan','Talán'],['letoltve','Letöltve'],['megnezett','Megnézve'],['nem','Nem érdekel'],['egyeb','Egyéb műsorok']];
+const FULEK=[['uj','Új'],['erdekel','Érdekel'],['talan','Talán'],['letoltve','Letöltve'],['megnezett','Megnézve'],['nem','Nem érdekel']];
 let lista={},jel={},meta={},ful='uj',latszik=60;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const url=p=>`${DB}/filmek/${kulcs}/${p}.json`;
@@ -96,7 +96,7 @@ function hol(id){
     if(j.dl)return'letoltve';
     if(j.s)return j.s;
   }
-  return f.egyeb?'egyeb':'uj';
+  return f.egyeb?'':'uj';                         // adatlap nélküli tévéműsor: sehol nem látszik
 }
 const ideje=f=>Object.values(f.v||{}).reduce((m,v)=>v.t>m?v.t:m,'');
 const kod=(s,re)=>re.test(s||'')?s:'';
@@ -219,6 +219,16 @@ async function tolt(){
   }
   mufajok();allapot();rajz();$('#most').hidden=demo;
 }
+// Ha új változat van fent az oldalból, magától arra vált (a böngésző különben a régit mutatná).
+const lenyomat=t=>{let h=0;for(let i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))|0;return(h>>>0).toString(36)};
+async function valtas(){
+  try{
+    const r=await fetch(location.pathname+'?f='+Date.now(),{cache:'no-store'});if(!r.ok)return;
+    const m=/<script>([\s\S]*)<\/script>\s*<\/body>/.exec((await r.text()).replace(/\r\n/g,'\n'));if(!m)return;
+    const uj=lenyomat(m[1]),v=new URLSearchParams(location.search).get('v');
+    if(uj!==lenyomat(document.scripts[0].textContent)&&v!==uj&&!$('#ertekelo').open)location.replace(location.pathname+'?v='+uj+'#'+kulcs);
+  }catch(e){}
+}
 // „Frissítés most”: kérés az adatbázisba, a gépen futó figyelő indítja a gyűjtést.
 const alszik=ms=>new Promise(r=>setTimeout(r,ms));
 $('#most').onclick=async()=>{
@@ -241,7 +251,7 @@ $('#most').onclick=async()=>{
     }
     if(m&&m.vege>elozo){await tolt();uzen(m.allapot!=='ok'?'A frissítés nem sikerült. Próbáld újra később.':(m.uj?`${m.uj} új cím érkezett.`:'Nincs új film a legutóbbi frissítés óta.')+(m.szurt?` A szűrő ${m.szurt} filmet a „Nem érdekel” fülre tett.`:''))}
   }catch(x){ir('Nem sikerült elküldeni a kérést. Ellenőrizd a netet, és próbáld újra.',true)}
-  g.disabled=false;g.textContent='Frissítés most';
+  g.disabled=false;g.textContent='Frissítés most';valtas();
 };
 $('#fulek').onclick=e=>{const b=e.target.closest('[data-f]');if(b){ful=b.dataset.f;latszik=60;rajz();scrollTo(0,0)}};
 $('#lista').onclick=e=>{if(e.target.id==='tobb'){latszik+=60;rajz();return}const b=e.target.closest('[data-t]');if(b)jelol(b.dataset.id,b.dataset.t)};
@@ -249,8 +259,8 @@ $('#lista').onclick=e=>{if(e.target.id==='tobb'){latszik+=60;rajz();return}const
 $('#lista').addEventListener('error',e=>{const k=e.target.closest('.kep');if(k){k.parentNode.classList.add('nk');k.remove()}},true);
 $('#szurok').oninput=()=>{latszik=60;rajz()};
 let toltve=Date.now();
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!demo&&Date.now()-toltve>3e5){toltve=Date.now();tolt()}});
-tolt();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!demo&&Date.now()-toltve>3e5){toltve=Date.now();tolt();valtas()}});
+tolt();if(!demo)valtas();
 </script>
 </body>
 </html>
