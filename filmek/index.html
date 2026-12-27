@@ -36,6 +36,7 @@ h2{font-size:19px;margin:0;line-height:1.25}
 .pont a{color:var(--sz);text-decoration:none;border-bottom:1px solid var(--h2)}
 .pont b{color:var(--ki)}
 .pont small{color:var(--h2);font-size:13px}.pont .keves{color:var(--ro)}
+.le{margin:8px 0;max-width:68ch}.le a{color:var(--h2);font-size:13px;white-space:nowrap}
 .valt{font-size:14px;margin:6px 0}
 .hu{color:var(--jo);font-weight:600}.en{color:var(--ke);font-weight:600}
 .jelv{display:inline-block;background:var(--jo);color:#06230f;border-radius:6px;padding:1px 8px;font-size:13px;font-weight:600;margin-bottom:4px}
@@ -110,7 +111,10 @@ function kartya(id){
   p.push(a(rt?`https://www.rottentomatoes.com/${rt}`:`https://www.rottentomatoes.com/search?search=${encodeURIComponent(f.e||f.c)}`,'Rotten Tomatoes'+(f.rtk!=null?` <b>${esc(f.rtk)}%</b> <small>${f.rtkn!=null?szam(f.rtkn)+' ':''}kritikus</small>`:'')+(f.rtn!=null?` <b>${esc(f.rtn)}%</b> <small>${f.rtnn?esc(f.rtnn)+' ':''}néző</small>`:'')));
   if(rt)p.push(a(`https://www.rottentomatoes.com/${rt}/reviews`,'Kritikák'));
   p.push(a(po?`https://port.hu/adatlap/film/tv/-/movie-${po}`:`https://port.hu/kereso?q=${encodeURIComponent(f.c)}`,'PORT'));
+  const ma=kod(f.mafab,/^[\w-]+\.html$/);if(ma)p.push(a(`https://www.mafab.hu/movies/${ma}`,'Mafab'));
   if(!yt)p.push(a(`https://www.youtube.com/results?search_query=${ker}+trailer`,'Előzetes keresése'));
+  const lu={PORT:po&&`https://port.hu/adatlap/film/tv/-/movie-${po}`,RT:rt&&`https://www.rottentomatoes.com/${rt}`}[f.lef];
+  const leir=f.le?`<p class="le">${esc(f.le)}${lu?' '+a(lu,'Forrás: '+(f.lef==='RT'?'Rotten Tomatoes':'PORT')):''}</p>`:'';
   const v={};
   for(const x of Object.values(f.v||{}))(v[x.l]??=new Set).add([x.q,x.f].filter(Boolean).join(' ')||'ismeretlen minőség');
   const valt=['HU','EN'].filter(l=>v[l]).map(l=>`<span class="${l.toLowerCase()}">${l==='HU'?'Magyarul':'Angolul'}</span> ${esc([...v[l]].join(', '))}`).join('<br>');
@@ -120,7 +124,7 @@ function kartya(id){
   return `<article class="film${yt?'':' nk'}">${yt?`<a class="kep" href="https://www.youtube.com/watch?v=${yt}" target="_blank" rel="noopener noreferrer"><img loading="lazy" src="https://i.ytimg.com/vi/${yt}/mqdefault.jpg" alt=""><span>▶ Előzetes</span></a>`:''}
 <div>${magyarul(f,j)?'<span class="jelv">Már magyarul is fent van</span>':''}<h2>${esc(f.c)}${f.ev?` (${esc(f.ev)})`:''}</h2>${f.e?`<div class="er">${esc(f.e)}</div>`:''}
 <div class="mell">${esc([(f.mufaj||[]).join(', '),f.perc&&f.perc+' perc',f.orsz].filter(Boolean).join(' · '))}</div>
-<div class="pont">${p.join('')}</div>
+<div class="pont">${p.join('')}</div>${leir}
 ${f.rend||f.szer?`<div class="mell">${esc([f.rend&&'Rendező: '+f.rend,f.szer&&'Szereplők: '+f.szer].filter(Boolean).join(' · '))}</div>`:''}
 <div class="valt">${valt}</div>
 <div class="gomb">${g('erdekel','Érdekel',j.s==='erdekel')}${g('talan','Talán',j.s==='talan')}${g('nem','Nem érdekel',j.s==='nem')}${dl}${g('seen','Megnéztem',j.seen)}</div>${ert}</div></article>`;
