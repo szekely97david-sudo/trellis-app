@@ -42,6 +42,7 @@ h2{font-size:19px;margin:0;line-height:1.25}
 .valt{font-size:14px;margin:6px 0}
 .hu{color:var(--jo);font-weight:600}.en{color:var(--ke);font-weight:600}
 .jelv{display:inline-block;background:var(--jo);color:#06230f;border-radius:6px;padding:1px 8px;font-size:13px;font-weight:600;margin-bottom:4px}
+.auto{color:var(--h2);font-size:14px;margin:6px 0}
 .gomb{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .gomb button[aria-pressed=true]{background:var(--ki);color:#1b1500;font-weight:600}
 .ert{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:8px;font-size:14px;color:var(--h2)}
@@ -100,6 +101,7 @@ function hol(id){
 const ideje=f=>Object.values(f.v||{}).reduce((m,v)=>v.t>m?v.t:m,'');
 const kod=(s,re)=>re.test(s||'')?s:'';
 
+const AUTO={ev:'2000 előtti film',imdb:'IMDb 5 pont alatt, legalább 10 000 szavazattal',rt:'a Rotten Tomatoeson a kritikusok és a nézők szerint is 50% alatt'};
 const KEVES=500; // ennyi IMDb-szavazat alatt a pontszám még félrevezető lehet
 const szam=n=>String(n).replace(/\B(?=(\d{3})+$)/g,'\u00a0');
 // Súlyozott IMDb-pont a sorrendhez: kevés szavazatnál az átlag (6,3) felé húz.
@@ -129,6 +131,7 @@ function kartya(id){
 <div class="pont">${p.join('')}</div>${leir}
 ${f.rend||f.szer?`<div class="mell">${esc([f.rend&&'Rendező: '+f.rend,f.szer&&'Szereplők: '+f.szer].filter(Boolean).join(' · '))}</div>`:''}
 <div class="valt">${valt}</div>
+${AUTO[j.auto]?`<div class="auto">Automatikusan kiszűrve: ${AUTO[j.auto]}.</div>`:''}
 <div class="gomb">${g('erdekel','Érdekel',j.s==='erdekel')}${g('talan','Talán',j.s==='talan')}${g('nem','Nem érdekel',j.s==='nem')}${dl}${g('seen','Megnéztem',j.seen)}</div>${ert}</div></article>`;
 }
 function rajz(){
@@ -188,7 +191,7 @@ function kerdez(f){
 }
 async function jelol(id,t){
   const f=lista[id],e=jel[id],vissza=magyarul(f,e);
-  let j={...(e||{})};
+  let j={...(e||{})};delete j.auto;               // innentől a saját döntése
   if(t==='seen'){if(j.seen){delete j.seen;delete j.r;delete j.mt}else{j.seen=true;j.mt=new Date().toISOString()}}
   else if(t[0]==='r'&&+t.slice(1)){const n=+t.slice(1);if(j.r===n)delete j.r;else j.r=n}
   else if(t.startsWith('dl')){const l=t.slice(2);if(j.dl===l)delete j.dl;else j.dl=l;delete j.huok}
@@ -235,7 +238,7 @@ $('#most').onclick=async()=>{
       }catch(x){}
       m=null;
     }
-    if(m&&m.vege>elozo){await tolt();uzen(m.allapot!=='ok'?'A frissítés nem sikerült. Próbáld újra később.':m.uj?`${m.uj} új cím érkezett.`:'Nincs új film a legutóbbi frissítés óta.')}
+    if(m&&m.vege>elozo){await tolt();uzen(m.allapot!=='ok'?'A frissítés nem sikerült. Próbáld újra később.':(m.uj?`${m.uj} új cím érkezett.`:'Nincs új film a legutóbbi frissítés óta.')+(m.szurt?` A szűrő ${m.szurt} filmet a „Nem érdekel” fülre tett.`:''))}
   }catch(x){ir('Nem sikerült elküldeni a kérést. Ellenőrizd a netet, és próbáld újra.',true)}
   g.disabled=false;g.textContent='Frissítés most';
 };
