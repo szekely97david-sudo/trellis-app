@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Filmlista</title>
+<style>
+:root{--h:#14171c;--k:#1e232b;--k2:#2a313b;--sz:#eceff3;--h2:#a3adba;--ki:#f0b429;--jo:#5cc48a;--ro:#ef7d72;--ke:#7db4f0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--h);color:var(--sz);font:16px/1.45 "Segoe UI",system-ui,sans-serif}
+main,header{max-width:980px;margin:auto;padding:0 16px}
+header{padding-top:20px}
+h1{font-size:24px;margin:0}
+#allapot{color:var(--h2);font-size:14px;margin:2px 0 12px}
+#allapot.baj{color:var(--ro)}
+nav{position:sticky;top:0;background:var(--h);z-index:2;border-bottom:1px solid var(--k2)}
+nav div{max-width:980px;margin:auto;padding:8px 16px;display:flex;gap:6px;overflow-x:auto}
+button,select,input{font:inherit;color:inherit;background:var(--k2);border:1px solid transparent;border-radius:8px;padding:7px 12px}
+button{cursor:pointer;white-space:nowrap}
+button:hover{border-color:var(--h2)}
+:focus-visible{outline:2px solid var(--ki);outline-offset:2px}
+nav button{background:none;color:var(--h2)}
+nav button[aria-selected=true]{background:var(--ki);color:#1b1500;font-weight:600}
+#szurok{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+#szurok input{flex:1 1 200px;min-width:0}
+.film{background:var(--k);border-radius:12px;padding:14px;margin-bottom:12px;display:grid;grid-template-columns:200px 1fr;gap:16px}
+.film.nk{grid-template-columns:1fr}
+.kep{position:relative;display:block;align-self:start}
+.kep img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;display:block}
+.kep span{position:absolute;left:8px;bottom:8px;background:#000b;border-radius:6px;padding:2px 8px;font-size:13px;color:#fff}
+h2{font-size:19px;margin:0;line-height:1.25}
+.er,.mell{color:var(--h2);font-size:14px}
+.pont{display:flex;flex-wrap:wrap;gap:6px 16px;margin:8px 0}
+.pont a{color:var(--sz);text-decoration:none;border-bottom:1px solid var(--h2)}
+.pont b{color:var(--ki)}
+.valt{font-size:14px;margin:6px 0}
+.hu{color:var(--jo);font-weight:600}.en{color:var(--ke);font-weight:600}
+.jelv{display:inline-block;background:var(--jo);color:#06230f;border-radius:6px;padding:1px 8px;font-size:13px;font-weight:600;margin-bottom:4px}
+.gomb{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.gomb button[aria-pressed=true]{background:var(--ki);color:#1b1500;font-weight:600}
+.ert{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:8px;font-size:14px;color:var(--h2)}
+.ert button{padding:4px 0;width:34px;color:var(--sz)}
+.ert button[aria-pressed=true]{background:var(--ki);color:#1b1500;font-weight:600}
+.ures{color:var(--h2);padding:40px 0;text-align:center}
+#uzenet{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--sz);color:#14171c;border-radius:10px;padding:10px 14px;display:none;gap:12px;align-items:center;max-width:92vw;z-index:3}
+#uzenet button{background:#14171c;color:#fff}
+@media(max-width:640px){.film{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><h1>Filmlista</h1><p id="allapot">Betöltés…</p></header>
+<nav><div id="fulek" role="tablist"></div></nav>
+<main>
+<div id="szurok">
+<input id="keres" type="search" placeholder="Cím, rendező vagy színész" aria-label="Keresés">
+<select id="mufaj" aria-label="Műfaj"><option value="">Minden műfaj</option></select>
+<select id="nyelv" aria-label="Nyelv"><option value="">Minden nyelv</option><option value="HU">Van magyarul</option><option value="EN">Csak angolul</option></select>
+<select id="rend" aria-label="Sorrend"><option value="uj">Legújabb elöl</option><option value="imdb">IMDb szerint</option><option value="rt">Rotten Tomatoes szerint</option><option value="ev">Megjelenés éve szerint</option><option value="sajat">Saját értékelés szerint</option></select>
+</div>
+<div id="lista"></div>
+</main>
+<div id="uzenet" role="status"><span></span><button hidden>Visszavonás</button></div>
+<script>
+'use strict';
+const DB='https://szokasok-5847c-default-rtdb.europe-west1.firebasedatabase.app';
+const $=s=>document.querySelector(s);
+const demo=['localhost','127.0.0.1'].includes(location.hostname)&&new URLSearchParams(location.search).has('demo');
+// A titkos kulcs a link # utáni része; ezt a böngésző nem küldi el a webszervernek.
+let kulcs=location.hash.slice(1);
+const jo=k=>/^[a-z0-9]{24,64}$/.test(k||'');
+try{if(jo(kulcs))localStorage.setItem('filmlista-kulcs',kulcs);else kulcs=localStorage.getItem('filmlista-kulcs')}catch(e){}
+const FULEK=[['uj','Új'],['erdekel','Érdekel'],['talan','Talán'],['letoltve','Letöltve'],['megnezett','Megnézve'],['nem','Nem érdekel'],['egyeb','Egyéb műsorok']];
+let lista={},jel={},meta={},ful='uj',latszik=60;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const url=p=>`${DB}/filmek/${kulcs}/${p}.json`;
+const nyelvek=f=>new Set(Object.values(f.v||{}).map(v=>v.l));
+const magyarul=(f,j)=>!!j&&j.dl==='EN'&&!j.seen&&!j.huok&&nyelvek(f).has('HU');
+function hol(id){
+  const f=lista[id],j=jel[id];
+  if(j){
+    if(j.seen)return'megnezett';
+    if(magyarul(f,j))return'uj';
+    if(j.dl)return'letoltve';
+    if(j.s)return j.s;
+  }
+  return f.egyeb?'egyeb':'uj';
+}
+const ideje=f=>Object.values(f.v||{}).reduce((m,v)=>v.t>m?v.t:m,'');
+const kod=(s,re)=>re.test(s||'')?s:'';
+
+function kartya(id){
+  const f=lista[id],j=jel[id]||{},ker=encodeURIComponent((f.e||f.c)+' '+(f.ev||''));
+  const im=kod(id,/^tt\d+$/),yt=kod(f.yt,/^[\w-]{11}$/),rt=kod(f.rt,/^(m|tv)\/[\w.\/-]+$/),po=kod(String(f.port||''),/^\d+$/);
+  const a=(h,t)=>`<a href="${h}" target="_blank" rel="noopener noreferrer">${t}</a>`;
+  const p=[];
+  p.push(a(im?`https://www.imdb.com/title/${im}/`:`https://www.imdb.com/find/?q=${ker}`,'IMDb'+(f.imdbp?` <b>${esc(String(f.imdbp).replace('.',','))}</b>`:'')));
+  p.push(a(rt?`https://www.rottentomatoes.com/${rt}`:`https://www.rottentomatoes.com/search?search=${encodeURIComponent(f.e||f.c)}`,'Rotten Tomatoes'+(f.rtk!=null?` <b>${esc(f.rtk)}%</b> kritikus`:'')+(f.rtn!=null?` <b>${esc(f.rtn)}%</b> néző`:'')));
+  if(rt)p.push(a(`https://www.rottentomatoes.com/${rt}/reviews`,'Kritikák'));
+  p.push(a(po?`https://port.hu/adatlap/film/tv/-/movie-${po}`:`https://port.hu/kereso?q=${encodeURIComponent(f.c)}`,'PORT'));
+  if(!yt)p.push(a(`https://www.youtube.com/results?search_query=${ker}+trailer`,'Előzetes keresése'));
+  const v={};
+  for(const x of Object.values(f.v||{}))(v[x.l]??=new Set).add([x.q,x.f].filter(Boolean).join(' ')||'ismeretlen minőség');
+  const valt=['HU','EN'].filter(l=>v[l]).map(l=>`<span class="${l.toLowerCase()}">${l==='HU'?'Magyarul':'Angolul'}</span> ${esc([...v[l]].join(', '))}`).join('<br>');
+  const g=(t,n,be)=>`<button data-id="${esc(id)}" data-t="${t}" aria-pressed="${!!be}">${n}</button>`;
+  const ny=nyelvek(f),dl=(ny.size>1||j.dl)?[...new Set([...ny,...(j.dl?[j.dl]:[])])].sort().reverse().map(l=>g('dl'+l,`Letöltöttem ${l==='HU'?'magyarul':'angolul'}`,j.dl===l)).join(''):g('dl'+([...ny][0]||'EN'),'Letöltöttem',false);
+  const ert=j.seen?`<div class="ert"><span>Mennyire tetszett?</span>${[1,2,3,4,5,6,7,8,9,10].map(n=>`<button data-id="${esc(id)}" data-t="r${n}" aria-label="${n} pont a 10-ből" aria-pressed="${j.r===n}">${n}</button>`).join('')}</div>`:'';
+  return `<article class="film${yt?'':' nk'}">${yt?`<a class="kep" href="https://www.youtube.com/watch?v=${yt}" target="_blank" rel="noopener noreferrer"><img loading="lazy" src="https://i.ytimg.com/vi/${yt}/mqdefault.jpg" alt=""><span>▶ Előzetes</span></a>`:''}
+<div>${magyarul(f,j)?'<span class="jelv">Már magyarul is fent van</span>':''}<h2>${esc(f.c)}${f.ev?` (${esc(f.ev)})`:''}</h2>${f.e?`<div class="er">${esc(f.e)}</div>`:''}
+<div class="mell">${esc([(f.mufaj||[]).join(', '),f.perc&&f.perc+' perc',f.orsz].filter(Boolean).join(' · '))}</div>
+<div class="pont">${p.join('')}</div>
+${f.rend||f.szer?`<div class="mell">${esc([f.rend&&'Rendező: '+f.rend,f.szer&&'Szereplők: '+f.szer].filter(Boolean).join(' · '))}</div>`:''}
+<div class="valt">${valt}</div>
+<div class="gomb">${g('erdekel','Érdekel',j.s==='erdekel')}${g('talan','Talán',j.s==='talan')}${g('nem','Nem érdekel',j.s==='nem')}${dl}${g('seen','Megnéztem',j.seen)}</div>${ert}</div></article>`;
+}
+function rajz(){
+  const db={};const helye={};
+  for(const id in lista){helye[id]=hol(id);db[helye[id]]=(db[helye[id]]||0)+1}
+  $('#fulek').innerHTML=FULEK.map(([k,n])=>`<button role="tab" data-f="${k}" aria-selected="${k===ful}">${n} ${db[k]||0}</button>`).join('');
+  const q=$('#keres').value.trim().toLowerCase(),m=$('#mufaj').value,ny=$('#nyelv').value,r=$('#rend').value;
+  let t=Object.keys(lista).filter(id=>{
+    const f=lista[id];
+    if(helye[id]!==ful)return false;
+    if(q&&![f.c,f.e,f.rend,f.szer].join(' ').toLowerCase().includes(q))return false;
+    if(m&&!(f.mufaj||[]).includes(m))return false;
+    if(ny&&(ny==='HU')!==nyelvek(f).has('HU'))return false;
+    return true;
+  });
+  const e={uj:id=>ideje(lista[id]),imdb:id=>lista[id].imdbp||0,rt:id=>lista[id].rtk??-1,ev:id=>lista[id].ev||0,sajat:id=>(jel[id]||{}).r||0}[r];
+  t.sort((a,b)=>{const x=e(a),y=e(b);return x<y?1:x>y?-1:0});
+  $('#lista').innerHTML=t.length?t.slice(0,latszik).map(kartya).join('')+(t.length>latszik?'<p class="ures"><button id="tobb">Több film mutatása</button></p>':''):`<p class="ures">${q||m||ny?'Nincs a szűrésnek megfelelő film.':ful==='uj'?'Minden új filmet átnéztél.':'Itt még nincs film.'}</p>`;
+}
+function mufajok(){
+  const s=new Set;for(const f of Object.values(lista))(f.mufaj||[]).forEach(x=>s.add(x));
+  const m=$('#mufaj'),v=m.value;
+  m.innerHTML='<option value="">Minden műfaj</option>'+[...s].sort((a,b)=>a.localeCompare(b,'hu')).map(x=>`<option>${esc(x)}</option>`).join('');m.value=v;
+}
+function allapot(){
+  const e=$('#allapot'),regi=meta.futas&&Date.now()-new Date(meta.futas.replace(' ','T'))>36*36e5;
+  e.className=meta.allapot==='ok'&&!regi?'':'baj';
+  const mikor=meta.futas?`Utolsó frissítés: ${meta.futas}.`:'Még nem volt frissítés.';
+  e.textContent=mikor+(meta.allapot==='belepes'?' A gyűjtő kijelentkezett: a gépeden lépj be újra a megnyíló ablakban.':meta.allapot==='hiba'?' A legutóbbi frissítés hibára futott; a következő pótolja.':regi?' Több mint egy napja nem frissült; a következő futás pótolja.':'');
+}
+let ido;
+function uzen(t,vissza){
+  const u=$('#uzenet'),b=u.querySelector('button');u.querySelector('span').textContent=t;b.hidden=!vissza;b.onclick=()=>{u.style.display='none';vissza()};
+  u.style.display='flex';clearTimeout(ido);ido=setTimeout(()=>u.style.display='none',6000);
+}
+async function ment(id,uj){
+  const elozo=jel[id];
+  if(uj)jel[id]=uj;else delete jel[id];
+  rajz();
+  if(demo)return true;
+  try{
+    const r=await fetch(url('jel/'+encodeURIComponent(id)),{method:'PUT',body:JSON.stringify(uj||null)});
+    if(!r.ok)throw 0;return true;
+  }catch(e){if(elozo)jel[id]=elozo;else delete jel[id];rajz();uzen('Nem sikerült menteni. Ellenőrizd a netet, és próbáld újra.');return false}
+}
+async function jelol(id,t){
+  const f=lista[id],e=jel[id],vissza=magyarul(f,e);
+  let j={...(e||{})};
+  if(t==='seen'){if(j.seen){delete j.seen;delete j.r}else j.seen=true}
+  else if(t[0]==='r'&&+t.slice(1)){const n=+t.slice(1);if(j.r===n)delete j.r;else j.r=n}
+  else if(t.startsWith('dl')){const l=t.slice(2);if(j.dl===l)delete j.dl;else j.dl=l;delete j.huok}
+  else if(vissza&&t==='nem')j.huok=true;           // a magyar változat nem kell, az angol megvan
+  else{if(j.s===t&&!vissza)delete j.s;else j.s=t;delete j.dl;delete j.huok}
+  j.t=new Date().toISOString();
+  if(!j.s&&!j.dl&&!j.seen)j=null;
+  const elotte=hol(id);
+  if(await ment(id,j)&&hol(id)!==elotte)uzen(`${f.c}: ${FULEK.find(x=>x[0]===hol(id))[1]}`,()=>ment(id,e));
+}
+async function tolt(){
+  if(demo){const d=await(await fetch('/_demo.json')).json();lista=d.lista;meta=d.meta;jel=d.jel||{}}
+  else{
+    if(!jo(kulcs)){$('#allapot').textContent='Ez az oldal csak a teljes, titkos linkkel nyílik meg.';$('#allapot').className='baj';return}
+    try{
+      const r=await fetch(`${DB}/filmek/${kulcs}.json`);if(!r.ok)throw 0;
+      const d=await r.json()||{};lista=d.lista||{};jel=d.jel||{};meta=d.meta||{};
+    }catch(e){$('#allapot').textContent='Nem sikerült betölteni a listát. Ellenőrizd a netet, és frissítsd az oldalt.';$('#allapot').className='baj';return}
+  }
+  mufajok();allapot();rajz();
+}
+$('#fulek').onclick=e=>{const b=e.target.closest('[data-f]');if(b){ful=b.dataset.f;latszik=60;rajz();scrollTo(0,0)}};
+$('#lista').onclick=e=>{if(e.target.id==='tobb'){latszik+=60;rajz();return}const b=e.target.closest('[data-t]');if(b)jelol(b.dataset.id,b.dataset.t)};
+$('#szurok').oninput=()=>{latszik=60;rajz()};
+let toltve=Date.now();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!demo&&Date.now()-toltve>3e5){toltve=Date.now();tolt()}});
+tolt();
+</script>
+</body>
+</html>
