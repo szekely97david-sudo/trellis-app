@@ -27,11 +27,11 @@ nav button{background:none;color:var(--h2)}
 nav button[aria-selected=true]{background:var(--ki);color:#1b1500;font-weight:600}
 #szurok{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
 #szurok input{flex:1 1 200px;min-width:0}
-.film{background:var(--k);border-radius:12px;padding:14px;margin-bottom:12px;display:grid;grid-template-columns:200px 1fr;gap:16px}
+.film{background:var(--k);border-radius:12px;padding:14px;margin-bottom:12px;display:grid;grid-template-columns:250px 1fr;gap:18px;overflow:hidden}
 .film.nk{grid-template-columns:1fr}
-.kep{position:relative;display:block;align-self:start}
-.kep img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;display:block}
-.kep span{position:absolute;left:8px;bottom:8px;background:#000b;border-radius:6px;padding:2px 8px;font-size:13px;color:#fff}
+.kep{position:relative;margin:-14px 0 -14px -14px;min-height:396px;background:var(--k2)}
+.kep img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.kep.fekvo img{object-fit:contain}
 h2{font-size:19px;margin:0;line-height:1.25}
 .er,.mell{color:var(--h2);font-size:14px}
 .pont{display:flex;flex-wrap:wrap;gap:6px 16px;margin:8px 0}
@@ -56,7 +56,7 @@ dialog::backdrop{background:#000a}
 dialog p{margin:4px 0 14px;color:var(--h2)}
 #pontok{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:14px}
 #pontok button{padding:12px 0;font-size:18px}
-@media(max-width:640px){.film{grid-template-columns:1fr}}
+@media(max-width:640px){.film{display:block}.kep{float:left;width:42%;min-height:0;aspect-ratio:2/3;margin:-14px 14px 10px -14px;border-radius:0 0 8px 0;overflow:hidden}.kep.fekvo{aspect-ratio:16/9}.gomb,.ert{clear:both}}
 </style>
 </head>
 <body>
@@ -116,7 +116,8 @@ function kartya(id){
   if(rt)p.push(a(`https://www.rottentomatoes.com/${rt}/reviews`,'Kritikák'));
   p.push(a(po?`https://port.hu/adatlap/film/tv/-/movie-${po}`:`https://port.hu/kereso?q=${encodeURIComponent(f.c)}`,'PORT'));
   const ma=kod(f.mafab,/^[\w-]+\.html$/);if(ma)p.push(a(`https://www.mafab.hu/movies/${ma}`,'Mafab'));
-  if(!yt)p.push(a(`https://www.youtube.com/results?search_query=${ker}+trailer`,'Előzetes keresése'));
+  p.push(yt?a(`https://www.youtube.com/watch?v=${yt}`,'▶ Előzetes'):a(`https://www.youtube.com/results?search_query=${ker}+trailer`,'Előzetes keresése'));
+  const pl=kod(f.pl,/^https:\/\/(resizing\.flixster\.com|media\.port\.hu|nc-img\.burst\.sh)\/[^\s"'<>]+$/);
   const lu={PORT:po&&`https://port.hu/adatlap/film/tv/-/movie-${po}`,RT:rt&&`https://www.rottentomatoes.com/${rt}`}[f.lef];
   const leir=f.le?`<p class="le">${esc(f.le)}${lu?' '+a(lu,'Forrás: '+(f.lef==='RT'?'Rotten Tomatoes':'PORT')):''}</p>`:'';
   const v={};
@@ -125,7 +126,7 @@ function kartya(id){
   const g=(t,n,be)=>`<button data-id="${esc(id)}" data-t="${t}" aria-pressed="${!!be}">${n}</button>`;
   const ny=nyelvek(f),dl=(ny.size>1||j.dl)?[...new Set([...ny,...(j.dl?[j.dl]:[])])].sort().reverse().map(l=>g('dl'+l,`Letöltöttem ${l==='HU'?'magyarul':'angolul'}`,j.dl===l)).join(''):g('dl'+([...ny][0]||'EN'),'Letöltöttem',false);
   const ert=j.seen?`<div class="ert"><span>Mennyire tetszett?</span>${[1,2,3,4,5,6,7,8,9,10].map(n=>`<button data-id="${esc(id)}" data-t="r${n}" aria-label="${n} pont a 10-ből" aria-pressed="${j.r===n}">${n}</button>`).join('')}</div>`:'';
-  return `<article class="film${yt?'':' nk'}">${yt?`<a class="kep" href="https://www.youtube.com/watch?v=${yt}" target="_blank" rel="noopener noreferrer"><img loading="lazy" src="https://i.ytimg.com/vi/${yt}/mqdefault.jpg" alt=""><span>▶ Előzetes</span></a>`:''}
+  return `<article class="film${pl?'':' nk'}">${pl?`<div class="kep${f.plf?' fekvo':''}"><img loading="lazy" decoding="async" src="${esc(pl)}" alt=""></div>`:''}
 <div>${magyarul(f,j)?'<span class="jelv">Már magyarul is fent van</span>':''}<h2>${esc(f.c)}${f.ev?` (${esc(f.ev)})`:''}</h2>${f.e?`<div class="er">${esc(f.e)}</div>`:''}
 <div class="mell">${esc([(f.mufaj||[]).join(', '),f.perc&&f.perc+' perc',f.orsz].filter(Boolean).join(' · '))}</div>
 <div class="pont">${p.join('')}</div>${leir}
@@ -244,6 +245,8 @@ $('#most').onclick=async()=>{
 };
 $('#fulek').onclick=e=>{const b=e.target.closest('[data-f]');if(b){ful=b.dataset.f;latszik=60;rajz();scrollTo(0,0)}};
 $('#lista').onclick=e=>{if(e.target.id==='tobb'){latszik+=60;rajz();return}const b=e.target.closest('[data-t]');if(b)jelol(b.dataset.id,b.dataset.t)};
+// Ha egy plakát már nem elérhető, a kártya kép nélkül teljes szélességű.
+$('#lista').addEventListener('error',e=>{const k=e.target.closest('.kep');if(k){k.parentNode.classList.add('nk');k.remove()}},true);
 $('#szurok').oninput=()=>{latszik=60;rajz()};
 let toltve=Date.now();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!demo&&Date.now()-toltve>3e5){toltve=Date.now();tolt()}});
