@@ -13,6 +13,8 @@ body{margin:0;background:var(--h);color:var(--sz);font:16px/1.45 "Segoe UI",syst
 main,header{max-width:980px;margin:auto;padding:0 16px}
 header{padding-top:20px}
 h1{font-size:24px;margin:0}
+#fej{display:flex;justify-content:space-between;align-items:center;gap:12px}
+button:disabled{opacity:.6;cursor:default}
 #allapot{color:var(--h2);font-size:14px;margin:2px 0 12px}
 #allapot.baj{color:var(--ro)}
 nav{position:sticky;top:0;background:var(--h);z-index:2;border-bottom:1px solid var(--k2)}
@@ -57,7 +59,7 @@ dialog p{margin:4px 0 14px;color:var(--h2)}
 </style>
 </head>
 <body>
-<header><h1>Filmlista</h1><p id="allapot">Betöltés…</p></header>
+<header><div id="fej"><h1>Filmlista</h1><button id="most" hidden>Frissítés most</button></div><p id="allapot">Betöltés…</p></header>
 <nav><div id="fulek" role="tablist"></div></nav>
 <main>
 <div id="szurok">
@@ -211,8 +213,32 @@ async function tolt(){
       const d=await r.json()||{};lista=d.lista||{};jel=d.jel||{};meta=d.meta||{};
     }catch(e){$('#allapot').textContent='Nem sikerült betölteni a listát. Ellenőrizd a netet, és frissítsd az oldalt.';$('#allapot').className='baj';return}
   }
-  mufajok();allapot();rajz();
+  mufajok();allapot();rajz();$('#most').hidden=demo;
 }
+// „Frissítés most”: kérés az adatbázisba, a gépen futó figyelő indítja a gyűjtést.
+const alszik=ms=>new Promise(r=>setTimeout(r,ms));
+$('#most').onclick=async()=>{
+  const g=$('#most'),e=$('#allapot'),ir=(t,baj)=>{e.textContent=t;e.className=baj?'baj':''};
+  const le=async p=>{const r=await fetch(url(p));if(!r.ok)throw 0;return r.json()};
+  g.disabled=true;g.textContent='Frissítés…';
+  try{
+    const elozo=((await le('meta'))||{}).vege||0;
+    const r=await fetch(url('kerelem'),{method:'PUT',body:JSON.stringify({t:Date.now()})});if(!r.ok)throw 0;
+    ir('Kérés elküldve a gépednek…');
+    const kezd=Date.now();let m,szolt=false;
+    while(Date.now()-kezd<6e5){
+      await alszik(3000);
+      try{m=(await le('meta'))||{};if((m.vege||0)>elozo&&m.allapot!=='belepes')break;
+        if((m.vege||0)>elozo)ir('A gyűjtő kijelentkezett: a gépeden lépj be a megnyíló ablakban.',true);
+        else if(m.fut)ir('Gyűjtöm az új filmeket. Ez egy-két percig is tarthat.');
+        else if(Date.now()-kezd>9e4&&!szolt&&await le('kerelem')){szolt=true;ir('A géped most nem válaszol. Ha bekapcsolod, a frissítés magától elindul.',true);break}
+      }catch(x){}
+      m=null;
+    }
+    if(m&&m.vege>elozo){await tolt();uzen(m.allapot!=='ok'?'A frissítés nem sikerült. Próbáld újra később.':m.uj?`${m.uj} új cím érkezett.`:'Nincs új film a legutóbbi frissítés óta.')}
+  }catch(x){ir('Nem sikerült elküldeni a kérést. Ellenőrizd a netet, és próbáld újra.',true)}
+  g.disabled=false;g.textContent='Frissítés most';
+};
 $('#fulek').onclick=e=>{const b=e.target.closest('[data-f]');if(b){ful=b.dataset.f;latszik=60;rajz();scrollTo(0,0)}};
 $('#lista').onclick=e=>{if(e.target.id==='tobb'){latszik+=60;rajz();return}const b=e.target.closest('[data-t]');if(b)jelol(b.dataset.id,b.dataset.t)};
 $('#szurok').oninput=()=>{latszik=60;rajz()};
