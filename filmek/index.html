@@ -47,6 +47,11 @@ h2{font-size:19px;margin:0;line-height:1.25}
 .ures{color:var(--h2);padding:40px 0;text-align:center}
 #uzenet{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--sz);color:#14171c;border-radius:10px;padding:10px 14px;display:none;gap:12px;align-items:center;max-width:92vw;z-index:3}
 #uzenet button{background:#14171c;color:#fff}
+dialog{background:var(--k);color:var(--sz);border:1px solid var(--k2);border-radius:14px;padding:20px;width:min(420px,92vw)}
+dialog::backdrop{background:#000a}
+dialog p{margin:4px 0 14px;color:var(--h2)}
+#pontok{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:14px}
+#pontok button{padding:12px 0;font-size:18px}
 @media(max-width:640px){.film{grid-template-columns:1fr}}
 </style>
 </head>
@@ -62,6 +67,7 @@ h2{font-size:19px;margin:0;line-height:1.25}
 </div>
 <div id="lista"></div>
 </main>
+<dialog id="ertekelo" aria-labelledby="ertcim"><h2 id="ertcim"></h2><p>Mennyire tetszett? 1 = egyáltalán nem, 10 = nagyon.</p><div id="pontok"></div><button id="kesobb">Később értékelem</button></dialog>
 <div id="uzenet" role="status"><span></span><button hidden>Visszavonás</button></div>
 <script>
 'use strict';
@@ -132,7 +138,7 @@ function rajz(){
     if(ny&&(ny==='HU')!==nyelvek(f).has('HU'))return false;
     return true;
   });
-  const e={uj:id=>ideje(lista[id]),imdb:id=>sulyos(lista[id]),rt:id=>lista[id].rtk??-1,ev:id=>lista[id].ev||0,sajat:id=>(jel[id]||{}).r||0}[r];
+  const e={uj:id=>ful==='megnezett'?(jel[id].mt||jel[id].t||''):ideje(lista[id]),imdb:id=>sulyos(lista[id]),rt:id=>lista[id].rtk??-1,ev:id=>lista[id].ev||0,sajat:id=>(jel[id]||{}).r||0}[r];
   t.sort((a,b)=>{const x=e(a),y=e(b);return x<y?1:x>y?-1:0});
   $('#lista').innerHTML=t.length?t.slice(0,latszik).map(kartya).join('')+(t.length>latszik?'<p class="ures"><button id="tobb">Több film mutatása</button></p>':''):`<p class="ures">${q||m||ny?'Nincs a szűrésnek megfelelő film.':ful==='uj'?'Minden új filmet átnéztél.':'Itt még nincs film.'}</p>`;
 }
@@ -162,10 +168,22 @@ async function ment(id,uj){
     if(!r.ok)throw 0;return true;
   }catch(e){if(elozo)jel[id]=elozo;else delete jel[id];rajz();uzen('Nem sikerült menteni. Ellenőrizd a netet, és próbáld újra.');return false}
 }
+// Felugró értékelés; 1–10 vagy 0, ha később értékelné.
+function kerdez(f){
+  return new Promise(ok=>{
+    const d=$('#ertekelo');let n=0;
+    $('#ertcim').textContent=f.c;
+    $('#pontok').innerHTML=[1,2,3,4,5,6,7,8,9,10].map(x=>`<button data-n="${x}" aria-label="${x} pont a 10-ből">${x}</button>`).join('');
+    $('#pontok').onclick=e=>{const b=e.target.closest('[data-n]');if(b){n=+b.dataset.n;d.close()}};
+    $('#kesobb').onclick=()=>d.close();
+    d.onclose=()=>ok(n);
+    d.showModal();
+  });
+}
 async function jelol(id,t){
   const f=lista[id],e=jel[id],vissza=magyarul(f,e);
   let j={...(e||{})};
-  if(t==='seen'){if(j.seen){delete j.seen;delete j.r}else j.seen=true}
+  if(t==='seen'){if(j.seen){delete j.seen;delete j.r;delete j.mt}else{j.seen=true;j.mt=new Date().toISOString()}}
   else if(t[0]==='r'&&+t.slice(1)){const n=+t.slice(1);if(j.r===n)delete j.r;else j.r=n}
   else if(t.startsWith('dl')){const l=t.slice(2);if(j.dl===l)delete j.dl;else j.dl=l;delete j.huok}
   else if(vissza&&t==='nem')j.huok=true;           // a magyar változat nem kell, az angol megvan
@@ -173,7 +191,12 @@ async function jelol(id,t){
   j.t=new Date().toISOString();
   if(!j.s&&!j.dl&&!j.seen)j=null;
   const elotte=hol(id);
-  if(await ment(id,j)&&hol(id)!==elotte)uzen(`${f.c}: ${FULEK.find(x=>x[0]===hol(id))[1]}`,()=>ment(id,e));
+  if(!await ment(id,j))return;
+  if(t==='seen'&&j&&j.seen){
+    const n=await kerdez(f);
+    if(n&&jel[id]&&jel[id].seen&&!await ment(id,{...jel[id],r:n}))return;
+  }
+  if(hol(id)!==elotte)uzen(`${f.c}: ${FULEK.find(x=>x[0]===hol(id))[1]}`,()=>ment(id,e));
 }
 async function tolt(){
   if(demo){const d=await(await fetch('/_demo.json')).json();lista=d.lista;meta=d.meta;jel=d.jel||{}}
