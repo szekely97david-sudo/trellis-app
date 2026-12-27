@@ -35,6 +35,7 @@ h2{font-size:19px;margin:0;line-height:1.25}
 .pont{display:flex;flex-wrap:wrap;gap:6px 16px;margin:8px 0}
 .pont a{color:var(--sz);text-decoration:none;border-bottom:1px solid var(--h2)}
 .pont b{color:var(--ki)}
+.pont small{color:var(--h2);font-size:13px}.pont .keves{color:var(--ro)}
 .valt{font-size:14px;margin:6px 0}
 .hu{color:var(--jo);font-weight:600}.en{color:var(--ke);font-weight:600}
 .jelv{display:inline-block;background:var(--jo);color:#06230f;border-radius:6px;padding:1px 8px;font-size:13px;font-weight:600;margin-bottom:4px}
@@ -90,13 +91,17 @@ function hol(id){
 const ideje=f=>Object.values(f.v||{}).reduce((m,v)=>v.t>m?v.t:m,'');
 const kod=(s,re)=>re.test(s||'')?s:'';
 
+const KEVES=500; // ennyi IMDb-szavazat alatt a pontszám még félrevezető lehet
+const szam=n=>String(n).replace(/\B(?=(\d{3})+$)/g,'\u00a0');
+// Súlyozott IMDb-pont a sorrendhez: kevés szavazatnál az átlag (6,3) felé húz.
+const sulyos=f=>{const v=f.imdbsz||0;return f.imdbp?(v*f.imdbp+1000*6.3)/(v+1000):0};
 function kartya(id){
   const f=lista[id],j=jel[id]||{},ker=encodeURIComponent((f.e||f.c)+' '+(f.ev||''));
   const im=kod(id,/^tt\d+$/),yt=kod(f.yt,/^[\w-]{11}$/),rt=kod(f.rt,/^(m|tv)\/[\w.\/-]+$/),po=kod(String(f.port||''),/^\d+$/);
   const a=(h,t)=>`<a href="${h}" target="_blank" rel="noopener noreferrer">${t}</a>`;
   const p=[];
-  p.push(a(im?`https://www.imdb.com/title/${im}/`:`https://www.imdb.com/find/?q=${ker}`,'IMDb'+(f.imdbp?` <b>${esc(String(f.imdbp).replace('.',','))}</b>`:'')));
-  p.push(a(rt?`https://www.rottentomatoes.com/${rt}`:`https://www.rottentomatoes.com/search?search=${encodeURIComponent(f.e||f.c)}`,'Rotten Tomatoes'+(f.rtk!=null?` <b>${esc(f.rtk)}%</b> kritikus`:'')+(f.rtn!=null?` <b>${esc(f.rtn)}%</b> néző`:'')));
+  p.push(a(im?`https://www.imdb.com/title/${im}/`:`https://www.imdb.com/find/?q=${ker}`,'IMDb'+(f.imdbp?` <b>${esc(String(f.imdbp).replace('.',','))}</b>`+(f.imdbsz!=null?` <small${f.imdbsz<KEVES?' class="keves"':''}>${szam(f.imdbsz)} szavazat${f.imdbsz<KEVES?', kevés':''}</small>`:''):'')));
+  p.push(a(rt?`https://www.rottentomatoes.com/${rt}`:`https://www.rottentomatoes.com/search?search=${encodeURIComponent(f.e||f.c)}`,'Rotten Tomatoes'+(f.rtk!=null?` <b>${esc(f.rtk)}%</b> <small>${f.rtkn!=null?szam(f.rtkn)+' ':''}kritikus</small>`:'')+(f.rtn!=null?` <b>${esc(f.rtn)}%</b> <small>${f.rtnn?esc(f.rtnn)+' ':''}néző</small>`:'')));
   if(rt)p.push(a(`https://www.rottentomatoes.com/${rt}/reviews`,'Kritikák'));
   p.push(a(po?`https://port.hu/adatlap/film/tv/-/movie-${po}`:`https://port.hu/kereso?q=${encodeURIComponent(f.c)}`,'PORT'));
   if(!yt)p.push(a(`https://www.youtube.com/results?search_query=${ker}+trailer`,'Előzetes keresése'));
@@ -127,7 +132,7 @@ function rajz(){
     if(ny&&(ny==='HU')!==nyelvek(f).has('HU'))return false;
     return true;
   });
-  const e={uj:id=>ideje(lista[id]),imdb:id=>lista[id].imdbp||0,rt:id=>lista[id].rtk??-1,ev:id=>lista[id].ev||0,sajat:id=>(jel[id]||{}).r||0}[r];
+  const e={uj:id=>ideje(lista[id]),imdb:id=>sulyos(lista[id]),rt:id=>lista[id].rtk??-1,ev:id=>lista[id].ev||0,sajat:id=>(jel[id]||{}).r||0}[r];
   t.sort((a,b)=>{const x=e(a),y=e(b);return x<y?1:x>y?-1:0});
   $('#lista').innerHTML=t.length?t.slice(0,latszik).map(kartya).join('')+(t.length>latszik?'<p class="ures"><button id="tobb">Több film mutatása</button></p>':''):`<p class="ures">${q||m||ny?'Nincs a szűrésnek megfelelő film.':ful==='uj'?'Minden új filmet átnéztél.':'Itt még nincs film.'}</p>`;
 }
