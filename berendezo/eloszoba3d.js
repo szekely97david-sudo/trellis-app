@@ -32,7 +32,7 @@ const glM=g=>{const p=[0,2,1],o=new Array(16).fill(0);o[15]=1;for(let r=0;r<3;r+
 
 /* ---------- Építőelemek ---------- */
 function test(resz,M,bx){const t={M,bx:bx||[],h:{}};if(resz)resz.testek.push(t);
- t.a=szin=>{if(t.h[szin])return t.h[szin];const kul=ANYAG[szin]?szin:'',h=A.halo(kul,kul?'Előszoba – '+ANYAG[szin].toLowerCase():'',4,kul?null:A.sz(szin),{modul:'elo'});if(resz){h.nyit=resz.key;h.test=t}return t.h[szin]=h};
+ t.a=szin=>{if(t.h[szin])return t.h[szin];const kul=ANYAG[szin]?szin:'',h=A.halo(kul,kul?'Előszoba – '+ANYAG[szin].toLowerCase():'',4,kul?A.stilus(resz?kul+'@'+resz.key:kul):A.sz(szin),{modul:'elo',alkatresz:kul?1:0});if(kul&&resz){h.egyedi=kul+'@'+resz.key;h.resznev=resz.nev}if(resz){h.nyit=resz.key;h.test=t}return t.h[szin]=h};
  t.b=(szin,x0,y0,z0,x1,y1,z1)=>A.doboz(t.a(szin),(x0+x1)/2,(y0+y1)/2,z0,Math.abs(x1-x0),Math.abs(y1-y0),z1-z0);
  t.c=(szin,cx,cy,z0,r,m,r2)=>A.henger(t.a(szin),cx,cy,z0,r,r2||r,m,'#ffffff');
  return t}
@@ -43,7 +43,7 @@ let T=null;
 // nyíló ajtó a szekrény síkján; elso = a zsanér a bejárat felőli oldalon
 function ajto(key,nev,mod,y0,y1,z0,z1,elso,fogoZ){const g=.2,r=uj(key,nev,mod),h=elso?y0+.1:y1-.1,e=elso?1:-1,K=test(r,t=>rz(X0,h,e*90*sima(t)),[[X0,y0+g,z0+g,XB,y1-g,z1-g]]);
  K.b(FRONT,X0,y0+g,z0+g,XB,y1-g,z1-g);const s=elso?y1-4:y0+4;K.b(FOGO,X0-2.2,s-.6,fogoZ,X0,s+.6,fogoZ+Math.min(18,z1-z0-10))}
-function fiok(key,nev,mod,y0,y1,z0,z1,ki,tart){const g=.2,r=uj(key,nev,mod),bz=Math.min(z1-3,z0+(z1-z0)*.75),K=test(r,t=>tol(-ki*sima(t),0,0),[[X0,y0+g,z0+g,XB,y1-g,z1-g],[XB,y0+3,z0+2,XB+50,y1-3,bz]]),c='#d9d2c6';
+function fiok(key,nev,mod,y0,y1,z0,z1,ki,tart){const g=.2,r=uj(key,nev,mod),bz=Math.min(z1-3,z0+(z1-z0)*.75),K=test(r,t=>tol(-ki*sima(t),0,0),[[X0,y0+g,z0+g,XB,y1-g,z1-g],[XB,y0+3,z0+2,XB+50,y1-3,bz]]),c=BELSO;
  K.b(FRONT,X0,y0+g,z0+g,XB,y1-g,z1-g);K.b(c,XB,y0+3,z0+2,XB+50,y1-3,z0+3);K.b(c,XB,y0+3,z0+3,XB+50,y0+4.2,bz);K.b(c,XB,y1-4.2,z0+3,XB+50,y1-3,bz);K.b(c,XB+48.8,y0+4.2,z0+3,XB+50,y1-4.2,bz);
  const k=(y0+y1)/2,w=Math.min(22,(y1-y0)*.4);K.b(FOGO,X0-2.2,k-w/2,z1-5,X0,k+w/2,z1-3.8);if(tart)tart(K);return K}
 const cipo=(K,x,y,z,c)=>{for(const i of [-1,1]){K.b('#efece6',x-13,y+i*5-4,z,x+13,y+i*5+4,z+2);K.b(c,x-12,y+i*5-3.6,z+2,x+12,y+i*5+3.6,z+5);K.b(c,x+1,y+i*5-3.6,z+5,x+12,y+i*5+3.6,z+9)}};
@@ -99,14 +99,14 @@ function epit(){reszek=new Map();tomb=[];lapok=[];alap2=[];const b=beall();T=tes
  else{T.b(FA,u0+3.6,Y+1,17,u1,Yf,19);cipoY(T,648,Y+16,0,Q[1]);cipoY(T,674,Y+16,0,Q[7]);cipoY(T,648,Y+16,19,Q[0]);cipoY(T,674,Y+16,19,Q[6])}
  const s0=u1,s1=740.8,ZT=80;T.b(FA,s0,Y,0,s0+1.8,Yf,ZT-2);T.b(FA,s1-1.8,Y,0,s1,Yf,ZT-2);T.b(FA,s0,Y-.4,ZT-2,s1,Yf,ZT);T.b(BELSO,s0+1.8,Yf-1,6,s1-1.8,Yf,ZT-2);T.b(SOTET,s0+1.8,Y+5,0,s1-1.8,Yf-1,6);all('cipos','a cipősszekrény',[s0,Y+2.2,0,s1,223,ZT]);
  [[6.4,41.6],[42,77.6]].forEach((z,i)=>{const r=uj('b'+i,(i?'Felső':'Alsó')+' billenős cipőtartó','cipos',{ido:.8}),K=test(r,t=>rx(Y+1,z[0]+1,38*sima(t)),[[s0+2.2,Y,z[0],s1-2.2,Y+2,z[1]]]);
-  K.b(FRONT,s0+2,Y,z[0],s1-2,Y+2,z[1]);K.b(FOGO,s0+18,Y-2,z[1]-5,s1-18,Y,z[1]-3.8);K.b('#d9d2c6',s0+3,Y+2,z[0]+1,s1-3,Y+13,z[0]+2);K.b('#d9d2c6',s0+3,Y+12,z[0]+2,s1-3,Y+13,z[0]+22);for(let j=0;j<2;j++)for(const e of [-1,1])K.b(Q[(i*2+j*5+2)%8],s0+14+j*23+e*4.6-3.6,Y+3,z[0]+2,s0+14+j*23+e*4.6+3.6,Y+11,z[0]+27)});
+  K.b(FRONT,s0+2,Y,z[0],s1-2,Y+2,z[1]);K.b(FOGO,s0+18,Y-2,z[1]-5,s1-18,Y,z[1]-3.8);K.b(BELSO,s0+3,Y+2,z[0]+1,s1-3,Y+13,z[0]+2);K.b(BELSO,s0+3,Y+12,z[0]+2,s1-3,Y+13,z[0]+22);for(let j=0;j<2;j++)for(const e of [-1,1])K.b(Q[(i*2+j*5+2)%8],s0+14+j*23+e*4.6-3.6,Y+3,z[0]+2,s0+14+j*23+e*4.6+3.6,Y+11,z[0]+27)});
  rajzra('F','Ülőke, alatta '+(b.eteto==='pad'?'víz, kaja':'cipő'),u0,u1,0,50,'pad');rajzra('F','Cipősszekrény',s0,s1,0,ZT,'fiok',{fiok:2});
  // tükör: fölötte és előtte nincs fogas
  T.b(FOGO,637,221.6,66,683,223,194);T.b('#c9d6da',638.2,221.2,67.2,681.8,221.7,192.8);rajzra('F','Tükör',637,683,66,194,'tukor');
  // L alakú fogas a sarokban
  const f0=692,z0=92,z1=196,fc=A.stilus(FA).c||'#b98a5a',sf='#'+[1,3,5].map(i=>Math.round(parseInt(fc.slice(i,i+2),16)*.6).toString(16).padStart(2,'0')).join('');T.b(sf,f0,222,z0,740.8,223,z1);T.b(sf,739.8,171.5,z0,740.8,222,z1);for(let x=f0+1.5;x<738;x+=4)T.b(fc,x,220.4,z0,x+2.2,222,z1);for(let y=173;y<219;y+=4)T.b(fc,738.2,y,z0,739.8,y+2.2,z1);
  T.b(FA,f0,199,z1,740.8,223,z1+2.4);T.b(FA,718,171.5,z1,740.8,199,z1+2.4);T.b('#cdbf9f',724,176,z1+2.4,738,194,z1+15);T.c('#7d8f7c',707,212,z1+2.4,9,9);
- for(const x of [698,710,722])T.b(FOGO,x-.8,212.4,174,x+.8,220.4,175.6);for(const y of [178,190,202])T.b(FOGO,730.2,y-.8,174,738.2,y+.8,175.6);
+ for(const q of [sf,fc]){T.h[q].kulcs=FA;T.h[q].cimke='Előszoba – '+ANYAG[FA].toLowerCase();T.h[q].alkatresz=1}for(const x of [698,710,722])T.b(FOGO,x-.8,212.4,174,x+.8,220.4,175.6);for(const y of [178,190,202])T.b(FOGO,730.2,y-.8,174,738.2,y+.8,175.6);
  const kabX=(x,c,h)=>{T.b(c,x-17,208,170-h,x+17,217,166);T.b(c,x-11,209,166,x+11,216,171);T.b(c,x-21,209,120,x-16,216,162);T.b(c,x+16,209,120,x+21,216,162)},kabY=(y,c,h)=>{T.b(c,726,y-15,170-h,735,y+15,166);T.b(c,727,y-9,166,734,y+9,171)};
  kabX(711,'#c4552f',66);kabY(190,'#2f4b66',76);
  rajzra('F','Fogas, 3 akasztó',f0,741,92,196,'fogas');rajzra('F','Kalappolc',f0,741,196,199,'fogas');rajzra('S','Fogas, 3 akasztó',171,223,92,196,'fogas');
@@ -130,7 +130,7 @@ function lep(dt){let m=false;for(const [k,r] of reszek){if(most[k]===cel[k])cont
   if(cel[k]>most[k]&&r.szulo&&most[r.szulo]<.97){if(cel[r.szulo]<.5){cel[k]=most[k];continue}m=true;continue}
   if(cel[k]<most[k]&&r.gyerek.some(g=>most[g]>.02)){m=true;continue}
   const d=dt/r.ido,u=cel[k]>most[k]?Math.min(cel[k],most[k]+d):Math.max(cel[k],most[k]-d),mi=utkozik(r,u);
-  if(mi&&!utkozik(r,most[k])){uz=r.nev+': itt elakad, útban van '+(/^az? /.test(mi)?mi:'ez: '+mi)+'.';cel[k]=most[k];sor=[];A.panel(true);m=true;continue}
+  if(mi&&!utkozik(r,most[k])){uz=r.nev+': itt elakad, útban van '+(/^az? /.test(mi)?mi:'ez: '+mi)+'.';cel[k]=most[k];sor=[];A.uzen(uz);A.panel(true);m=true;continue}
   most[k]=u;m=true}
  if(!m&&sor.length){sor.shift()();m=true}return m}
 const matrix=h=>h.test?glM(h.test.M(most[h.nyit])):null;
@@ -142,28 +142,17 @@ const dolga=()=>{if(sor.length)return true;for(const k of reszek.keys())if(most[
 /* ---------- Kezelőpanel ---------- */
 const NEZ={be:[560,108,88,-9,'Szekrény'],alom:[628,150,48,-30,'Macskarész',140],szem:[655,60,172,-12,'Ülőke, tükör, fogas'],kaja:[665,150,95,-40,'Etető',120],folyoso:[587,330,18,-8,'A folyosóról']};
 const odaall=k=>{let n=NEZ[k];if(k==='kaja'&&beall().eteto==='pad')n=[655,110,178,-35,'',120];A.kamera(n[0],n[1],n[2],n[3],n[5])};
-let szr=FRONT;const SZR=Object.keys(ANYAG).map(k=>[k,ANYAG[k]]).concat([['falak','Falak'],['padlo-4','Padló'],['plafon-4','Mennyezet']]);
-const FAK=[['Nyír','#e0c9a0'],['Bükk','#d3a878'],['Tölgy','#c79a68'],['Meleg tölgy','#b98a5a'],['Füstölt tölgy','#94704c'],['Dió','#6f4b32'],['Wenge','#3f2c22']];
-const szrK=()=>szr==='falak'?[0,1,2,3].map(i=>'fal-4-'+i).concat([1,2,3].map(i=>'fal-5-'+i)):szr==='padlo-4'?['padlo-4','padlo-5']:[szr];
-const kijelol=k=>{if(ANYAG[k])szr=k};
-function szinek(){const d=A.stilus(szrK()[0]),s=(t,c)=>'<button data-k="fest" data-kv="'+t+c[1]+'" class="'+(d.c===c[1]&&(t==='fa')===(d.t==='fa')?'on':'')+'" style="background:'+c[1]+'" title="'+c[0]+'" aria-label="'+(t==='fa'?'Fa: ':'')+c[0]+'"></button>';
- return '<div class="pal">'+A.PAL().map(c=>s('sz',c)).join('')+'</div><p class="small">Famintás:</p><div class="pal">'+FAK.map(c=>s('fa',c)).join('')+'</div><button data-k="szin">Egyéni szín, csempe, saját kép…</button>'}
-function fest(v){const fa=v.slice(0,2)==='fa',c=v.slice(2);A.mentTobb(szrK().map(k=>{const r=A.stilus(k),d=fa?{t:'fa',c,w:15,h:120}:r.t==='lap'?Object.assign({},r,{c}):{t:'szin',c};if(r.ah)d.ah=r.ah;return ['feluletek',A.docId(k),{plan:A.plan(),key:k,def:d}]}))}
 function panelHtml(){const b=beall(),e=A.esc,ny=[...reszek.keys()].filter(k=>most[k]>.5).length,g=(k,v,n,on)=>'<button data-k="'+k+'" data-kv="'+v+'" class="'+(on?'on':'')+'">'+n+'</button>';
- return (uz?'<p class="uz">'+e(uz)+'</p>':'')+'<p class="small">Koppints egy ajtóra vagy fiókra, és kinyílik. Ha valami útban van, megáll, és ideírom, mi az.</p>'
- +'<div class="seg">'+g('mind','','Mindent kinyit')+g('csuk','','Mindent becsuk'+(ny?' ('+ny+')':''))+'</div>'
- +'<b>Nézőpont</b><div class="seg">'+Object.keys(NEZ).map(k=>g('nez',k,NEZ[k][4])).join('')+'</div>'
- +'<b>Alomfiók</b><p class="small">Csak homloklapja van, oldalfala nincs. Teljesen kihúzva a tartály oldalra kivehető. A tálcának kb. 62 cm széles, 48 cm mély és 50 cm magas hely jut.</p>'+g('mutat','alom','Mutasd az alomtisztítást')
- +'<br><br><b>Hol egyen és igyon a macska?</b><div class="seg w">'+Object.keys(ETETO).map(k=>g('eteto',k,ETETO[k].n,b.eteto===k)).join('')+'</div><p class="small">'+e(ETETO[b.eteto].le)+'</p>'
- +'<b>Színek</b><div class="seg">'+SZR.map(k=>g('szr',k[0],k[1],szr===k[0])).join('')+'</div>'+szinek()
- +'<br><br>'+g('rajz','','Méretrajz')}
+ return '<div class="seg">'+g('mutat','alom','Alomtisztítás')+g('mind','','Mindent kinyit')+(ny?g('csuk','','Mindent becsuk'):'')+'</div>'
+ +A.res('e-nez','Ugrás az előszobán belül','<div class="seg">'+Object.keys(NEZ).map(k=>g('nez',k,NEZ[k][4])).join('')+'</div>')
+ +A.res('e-eteto','A macska itt eszik: '+ETETO[b.eteto].n.charAt(0).toLowerCase()+ETETO[b.eteto].n.slice(1),'<div class="seg w">'+Object.keys(ETETO).map(k=>g('eteto',k,ETETO[k].n,b.eteto===k)).join('')+'</div><p class="small">'+e(ETETO[b.eteto].le)+'</p>')
+ +g('rajz','','Méretek')}
 const csukd=()=>{sor=[];for(const k of reszek.keys())cel[k]=0};
 function kattint(s){const v=s.kv;uz='';switch(s.k){
  case 'mind':csukd();for(const k of reszek.keys())if(!/^(alom|tart|cf\d|mfiok|b\d)$/.test(k))cel[k]=1;break;
  case 'csuk':csukd();break;case 'nez':odaall(v);break;
  case 'eteto':sor=[];A.ment('feluletek',A.docId(NEVEK.kul),{plan:A.plan(),key:NEVEK.kul,def:Object.assign(beall(),{eteto:v})});odaall('kaja');break;
  case 'mutat':csukd();odaall('alom');sor=[()=>kapcsol('alom',1),()=>kapcsol('tart',1)];break;
- case 'szr':szr=v;break;case 'fest':fest(v);break;case 'szin':A.valaszt(szrK()[0],'Előszoba – '+SZR.find(q=>q[0]===szr)[1].toLowerCase(),szr==='falak');return;
  case 'rajz':A.rajzlap('Előszoba – méretrajz',rajzHtml());return}
  A.kerj();A.panel(true)}
 
@@ -180,5 +169,5 @@ function falNezet(f){const L=f==='S'?223:114,b=f==='S'?0:627,X=s=>f==='S'?s:741-
 function felulnezet(){let o='';for(const q of alap2){const r=q.r,all=r[3]>r[2]*1.2,k=[r[0]+r[2]/2,r[1]+r[3]/2];o+='<rect x="'+r[0]+'" y="'+r[1]+'" width="'+r[2]+'" height="'+r[3]+'" fill="'+q.c+'" class="el"/>'+(all?'<g transform="rotate(-90 '+k[0]+' '+k[1]+')">'+felirat(q.kis?k[0]:k[0],k[1]+(q.kis||q.n[0]!=='K'?0:19),r[3]-4,20,q.n)+'</g>':felirat(k[0],k[1],r[2]-4,20,q.n))}
  return o+'<rect x="691" y="1" width="50" height="68" class="vk" stroke-dasharray="4 3"/>'+felirat(716,35,46,24,'alomfiók kihúzva')+'<path d="M692 222H740V172" fill="none" stroke="#8a6b3c" stroke-width="3"/>'}
 function rajzHtml(){return '<div class="rs">'+falNezet('S')+falNezet('F')+'<figure><figcaption>Felülnézet <span>195 × 223 cm</span></figcaption><svg viewBox="530 -34 292 284"><path d="M546 0H566M666 0H741M546 223V93M546 7V0M627 223H741" stroke="#262a30" stroke-width="3" fill="none"/><path d="M666 0V100A100 100 0 0 1 566 0" class="vk" stroke-dasharray="4 3"/>'+felulnezet()+'<g transform="translate(546 0)">'+meret([0,20,120,195,251],-14)+'</g><g transform="translate(818 0)">'+meret([0,70,170,223],0,true)+'</g>'+meret([627,632,690,741],238)+'</svg></figure></div><p class="small">Szekrény: 170 cm széles, 56 cm mély, 262 cm magas. Tervezési ábra, nem gyártási rajz; rendelés előtt mérjetek újra.</p>'}
-return {aktiv,dolga,kijelol,alap:k=>ALAP[k]||(/^fal-[45]-\d$/.test(k)?FALSZ:undefined),epit,lep,matrix,vissza,akad,kapcsol,panelHtml,kattint,odaall,felulnezet,tomor:()=>alap2.filter(q=>!q.kis).map(q=>({r:q.r,n:q.n})),rejtve:()=>false,_proba:{cel,most,reszek:()=>reszek,tomb:()=>tomb,utkozik,rajzHtml,beall,ETETO}};
+return {aktiv,dolga,alap:k=>ALAP[k]||(/^fal-[45]-\d$/.test(k)?FALSZ:undefined),epit,lep,matrix,vissza,akad,kapcsol,panelHtml,kattint,odaall,felulnezet,tomor:()=>alap2.filter(q=>!q.kis).map(q=>({r:q.r,n:q.n})),rejtve:()=>false,_proba:{cel,most,reszek:()=>reszek,tomb:()=>tomb,utkozik,rajzHtml,beall,ETETO}};
 };

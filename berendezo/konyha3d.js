@@ -37,7 +37,7 @@ const glM=m=>{const g=szor(szor(tol(OX,OY,0),m),tol(-OX,-OY,0)),p=[0,2,1],o=new 
 // egy "test" egy mozgó (vagy M nélkül álló) darab; anyagonként külön háló
 let felsoE=false;
 function test(resz,M,bx){const t={M,bx:bx||[],h:{}};if(resz)resz.testek.push(t);
- t.a=szin=>{if(t.h[szin])return t.h[szin];const kul=ALAP[szin]&&ANYAG[szin]?szin:'',h=A.halo(kul,kul?'Konyha – '+ANYAG[szin].toLowerCase():'',8,kul?null:A.sz(szin),{felso:felsoE});if(resz){h.nyit=resz.key;h.test=t;h.resz=resz}return t.h[szin]=h};
+ t.a=szin=>{if(t.h[szin])return t.h[szin];const kul=ALAP[szin]&&ANYAG[szin]?szin:'',h=A.halo(kul,kul?'Konyha – '+ANYAG[szin].toLowerCase():'',8,kul?A.stilus(resz?kul+'@'+resz.key:kul):A.sz(szin),{felso:felsoE,alkatresz:kul?1:0});if(kul&&resz){h.egyedi=kul+'@'+resz.key;h.resznev=resz.nev}if(resz){h.nyit=resz.key;h.test=t;h.resz=resz}return t.h[szin]=h};
  t.b=(szin,x0,y0,z0,x1,y1,z1)=>A.doboz(t.a(szin),OX+(x0+x1)/2,OY+(y0+y1)/2,z0,Math.abs(x1-x0),Math.abs(y1-y0),z1-z0);
  t.f=(szin,fal,s0,t0,z0,s1,t1,z1)=>{const p=hova(fal,s0,t0),q=hova(fal,s1,t1);t.b(szin,Math.min(p[0],q[0]),Math.min(p[1],q[1]),z0,Math.max(p[0],q[0]),Math.max(p[1],q[1]),z1)};
  t.r=(szin,cx,cy,z0,w,d,m,sz)=>A.doboz(t.a(szin),OX+cx,OY+cy,z0,w,d,m,null,sz);
@@ -196,7 +196,7 @@ function lep(dt){let m=false;for(const [k,r] of reszek){if(most[k]===cel[k])cont
   if(cel[k]>most[k]&&r.szulo&&most[r.szulo]<.97){if(cel[r.szulo]<.5){cel[k]=most[k];continue}m=true;continue}
   if(cel[k]<most[k]&&r.gyerek.some(g=>most[g]>.02&&!reszek.get(g).forog)){m=true;continue}
   const d=dt/r.ido,uj=cel[k]>most[k]?Math.min(cel[k],most[k]+d):Math.max(cel[k],most[k]-d);
-  if(!r.forog){const mi=utkozik(r,uj);if(mi&&!utkozik(r,most[k])){uz=r.nev+': itt elakad, útban van '+(/^az? /.test(mi)?mi:'ez: '+mi)+'.';cel[k]=most[k];A.panel(true);m=true;continue}}
+  if(!r.forog){const mi=utkozik(r,uj);if(mi&&!utkozik(r,most[k])){uz=r.nev+': itt elakad, útban van '+(/^az? /.test(mi)?mi:'ez: '+mi)+'.';cel[k]=most[k];A.uzen(uz);A.panel(true);m=true;continue}}
   most[k]=uj;m=true}
  if(!m&&sor.length){const s=sor.shift();s();m=true}return m}
 const matrix=h=>h.test?glM(h.test.M(most[h.nyit])):null;
@@ -210,22 +210,12 @@ const NEZ={be:[36,14,150,-12,'Bejárat'],alul:[88,138,55,-27,'Alsó sarok',150],
 const odaall=k=>{const n=NEZ[k];A.kamera(OX+n[0],OY+n[1],n[2],n[3],n[5])};
 const allit=o=>{const b=beall();A.ment('feluletek',A.docId('konyha'),{plan:A.plan(),key:'konyha',def:Object.assign(b,o)})};
 const video=q=>'https://www.youtube.com/watch?v='+q;
-let szr='konyha-also';const SZR=Object.keys(ANYAG).map(k=>[k,ANYAG[k]]).concat([['falak','Falak'],['padlo-8','Padló'],['plafon-8','Mennyezet']]);
-const FAK=[['Nyír','#e0c9a0'],['Bükk','#d3a878'],['Tölgy','#c79a68'],['Füstölt tölgy','#94704c'],['Dió','#6f4b32'],['Wenge','#3f2c22']];
-const szrK=()=>szr==='falak'?[0,1,2,3].map(i=>'fal-8-'+i):[szr];
-function szinek(){const d=A.stilus(szrK()[0]),s=(t,c)=>'<button data-k="fest" data-kv="'+t+c[1]+'" class="'+(d.c===c[1]&&(t==='fa')===(d.t==='fa')?'on':'')+'" style="background:'+c[1]+'" title="'+c[0]+'" aria-label="'+(t==='fa'?'Fa: ':'')+c[0]+'"></button>';
- return '<div class="pal">'+A.PAL().map(c=>s('sz',c)).join('')+'</div><p class="small">Famintás:</p><div class="pal">'+FAK.map(c=>s('fa',c)).join('')+'</div><button data-k="szin">Egyéni szín, csempe, saját kép…</button><br><br>'}
-function fest(v){const fa=v.slice(0,2)==='fa',c=v.slice(2);A.mentTobb(szrK().map(k=>{const r=A.stilus(k),d=fa?{t:'fa',c,w:15,h:120}:r.t==='lap'?Object.assign({},r,{c}):{t:'szin',c};if(r.ah)d.ah=r.ah;return ['feluletek',A.docId(k),{plan:A.plan(),key:k,def:d}]}))}
-const kijelol=k=>{if(k==='konyha-also'||k==='konyha-felso'||k==='konyha-huto')szr=k};
 function panelHtml(){const b=beall(),e=A.esc,nyitva=[...reszek.values()].filter(r=>most[r.key]>.5&&!r.forog).length,g=(k,v,n,on)=>'<button data-k="'+k+'" data-kv="'+v+'" class="'+(on?'on':'')+'">'+n+'</button>';
- return (uz?'<p class="uz">'+e(uz)+'</p>':'')+'<p class="small">Koppints bármelyik ajtóra, fiókra, tálcára vagy a felhajtható pultra. A színe lejjebb állítható. Ha valami útban van, a mozgás megáll, és ide kiírom, mi az.</p>'
- +'<div class="seg">'+g('pult','','Pult '+(cel.pult?'lehajtása':'felhajtása'),cel.pult)+g('eves','',szekek?'Evés vége':'Evés ketten',szekek)+g('ablak','','Ablak',cel.ablak)+g('csuk','','Mindent becsuk'+(nyitva?' ('+nyitva+')':''))+'</div>'
- +'<b>Nézőpont</b><div class="seg">'+Object.keys(NEZ).map(k=>g('nez',k,NEZ[k][4])).join('')+'</div>'
- +'<b>Színek</b><div class="seg">'+SZR.map(k=>g('szr',k[0],k[1],szr===k[0])).join('')+'</div>'+szinek()
- +'<b>Tűzhely melletti sarok, székek</b><p class="small">A két bárszék az ablakpult alatt áll. Ha kiveszed őket, a sarokból a helyükre gurul a kerekes szekrény, és feléd nyílik a három fiókja.</p>'+g('mutat','tsarok','Mutasd, hogyan működik')
- +'<br><br><b>Alsó sarok a mosogatónál: sarokfiók</b><p class="small">Három mély fiók jön ki átlósan a sarokból. Felülről mindent látsz.</p>'+g('mutat','also','Mutasd, hogyan működik')+' <a class="lk" target="_blank" rel="noopener" href="'+e(video('YUDXQpW-A3w'))+'">Videó az igaziról ↗</a>'
- +'<br><br><b>Felső sarkok</b><div class="seg w">'+Object.keys(FELSO).map(k=>g('felso',k,FELSO[k].n,b.felso===k)).join('')+'</div><p class="small">'+e(FELSO[b.felso].le)+'</p>'+g('mutat','felso','Mutasd, hogyan működik')+' '+g('rejt','',rejt?'Felső szekrények vissza':'Felső szekrények elrejtése',rejt)
- +'<br><br>'+g('rajz','','Alaprajz és falnézetek')}
+ return '<div class="seg">'+g('pult','','Pult '+(cel.pult?'lehajtása':'felhajtása'),cel.pult)+g('eves','',szekek?'Evés vége':'Evés ketten',szekek)+g('ablak','','Ablak',cel.ablak)+(nyitva?g('csuk','','Mindent becsuk'):'')+'</div>'
+ +A.res('k-nez','Ugrás a konyhán belül','<div class="seg">'+Object.keys(NEZ).map(k=>g('nez',k,NEZ[k][4])).join('')+'</div>')
+ +A.res('k-mut','Mutasd, hogyan működik','<div class="seg">'+g('mutat','tsarok','Székek és guruló szekrény')+g('mutat','also','Sarokfiók')+g('mutat','felso','Felső sarok')+'</div><a class="lk" target="_blank" rel="noopener" href="'+e(video('YUDXQpW-A3w'))+'">Videó egy igazi sarokfiókról ↗</a>')
+ +A.res('k-felso','Felső sarkok: '+FELSO[b.felso].n.toLowerCase(),'<div class="seg w">'+Object.keys(FELSO).map(k=>g('felso',k,FELSO[k].n,b.felso===k)).join('')+'</div><p class="small">'+e(FELSO[b.felso].le)+'</p>'+g('rejt','',rejt?'Felső szekrények vissza':'Felső szekrények elrejtése',rejt))
+ +g('rajz','','Méretek, falnézetek')}
 function csukd(){for(const [k,r] of reszek){cel[k]=0;if(r.forog)most[k]=0}}
 function kattint(s){const v=s.kv;uz='';switch(s.k){
  case 'pult':if(szekek){szekek=false;A.piszkos()}kapcsol('pult');break;
@@ -233,11 +223,11 @@ function kattint(s){const v=s.kv;uz='';switch(s.k){
  case 'ablak':kapcsol('ablak');break;case 'csuk':sor=[];szekek=false;csukd();A.piszkos();break;
  case 'nez':odaall(v);break;
  case 'felso':sor=[];csukd();for(const k in most)if(/^fs/.test(k)){most[k]=0;cel[k]=0}allit({felso:v});odaall('felul');sor.push(()=>mutat('felso'));break;
- case 'mutat':mutat(v);break;case 'rejt':rejt=!rejt;break;case 'szr':szr=v;break;case 'fest':fest(v);break;case 'szin':A.valaszt(szrK()[0],'Konyha – '+SZR.find(q=>q[0]===szr)[1].toLowerCase(),szr==='falak');return;case 'rajz':rajzok();return}
+ case 'mutat':mutat(v);break;case 'rejt':rejt=!rejt;break;case 'rajz':rajzok();return}
  A.kerj();A.panel(true)}
 function mutat(m){const f=beall()[m];rejt=false;odaall(m==='tsarok'?'tsarok':m==='also'?'alul':'felul');sor=[];const l=m==='tsarok'?['szk2','szk1','kont','kf2']:m==='felso'?(f==='nyitott'?[]:f==='vak'?['fs1']:f==='forgo'?['fs1','fs1-f']:['fs1']):['sfiok2'];
  if(szekek){szekek=false;A.piszkos()}if(cel.pult)kapcsol('pult',0);l.forEach(k=>{if(reszek.has(k)){kapcsol(k,0);most[k]=0}});
- l.forEach(k=>sor.push(()=>kapcsol(k,1)));if(m==='also'){sor.push(()=>kapcsol('sfiok2',0));sor.push(()=>kapcsol('sfiok1',1))}if(!l.length)uz='A nyitott polcon nincs mit kinyitni.';A.kerj()}
+ l.forEach(k=>sor.push(()=>kapcsol(k,1)));if(m==='also'){sor.push(()=>kapcsol('sfiok2',0));sor.push(()=>kapcsol('sfiok1',1))}if(!l.length)A.uzen('A nyitott polcon nincs mit kinyitni.');A.kerj()}
 
 /* ---------- Alaprajz és falnézetek ugyanebből a modellből ---------- */
 const SZIN={gep:'#dfeee4',viz:'#cfe6ee',sarok:'#e2d3ef',also:'#cbd9d0',tuz:'#f5cdb0',pult:'#e3c49c',rad:'#f3c4bb',hajt:'#f3e2c4',huto:'#d5dce6',kamra:'#efe0b8',felso:'#f6ead9',fsarok:'#eadcf5',szell:'#cfe9d6',ablak:'#dcecfa',gaz:'#f0b429',szek:'#d9c2a3'};
@@ -268,5 +258,5 @@ function rajzok(){rajzlap('Konyha – alaprajz és falnézetek',rajzHtml())}
 function rajzlap(cim,html){let d=document.getElementById('v3kr');if(!d){const s=document.createElement('style');s.textContent=RCSS;document.head.appendChild(s);d=document.createElement('dialog');d.id='v3kr';document.body.appendChild(d);d.addEventListener('click',e=>{if(e.target.id==='v3krx')d.close()})}
  d.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px"><h2 style="margin:0">'+A.esc(cim)+'</h2><button type="button" id="v3krx" class="pri">Bezárás</button></div>'+html;if(!d.open)d.showModal()}
 const dolga=()=>{if(sor.length)return true;for(const k of reszek.keys())if(most[k]!==cel[k])return true;return false};
-return {rajzlap,felulnezet:()=>felulnezet(false,true),tomor:()=>tomb.filter(s=>s.nev&&s.b[2]<140&&s.b[5]>25).map(s=>({n:s.nev,r:[s.b[0]+OX,s.b[1]+OY,s.b[3]-s.b[0],s.b[4]-s.b[1]]})),aktiv,dolga,kijelol,alap:k=>ALAP[k],epit,lep,matrix,vissza,akad,kapcsol,panelHtml,kattint,odaall,rejtve:h=>rejt&&h.felso,_proba:{cel,most,css:RCSS,reszek:()=>reszek,tomb:()=>tomb,utkozik,rajzHtml,beall}};
+return {rajzlap,felulnezet:()=>felulnezet(false,true),tomor:()=>tomb.filter(s=>s.nev&&s.b[2]<140&&s.b[5]>25).map(s=>({n:s.nev,r:[s.b[0]+OX,s.b[1]+OY,s.b[3]-s.b[0],s.b[4]-s.b[1]]})),aktiv,dolga,alap:k=>ALAP[k],epit,lep,matrix,vissza,akad,kapcsol,panelHtml,kattint,odaall,rejtve:h=>rejt&&h.felso,_proba:{cel,most,css:RCSS,reszek:()=>reszek,tomb:()=>tomb,utkozik,rajzHtml,beall}};
 };

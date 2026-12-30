@@ -196,8 +196,9 @@ dialog:has(.note){width:min(700px,94vw)}
         <li>Húzd a bútort; a karika a tetején forgat. Üres helyen húzva mozog a lap, görgővel vagy két ujjal nagyít.</li>
         <li>Gépen: nyilak = 1 cm (Shifttel 10), R = 90°, M = tükrözés, Del = törlés, Esc = kijelölés vége.</li>
         <li>Piros keret: falba, ajtóba vagy másik bútorba lóg. Sárga: a nyitási helye nem szabad.</li>
-        <li>A konyha és az előszoba a helyén marad. A 3D bejárásban nyílnak az ajtóik, és ott állítható a színük.</li>
-        <li>A 3D bejárásban egy bútorra koppintva ott is arrébb teheted, elforgathatod.</li>
+        <li>A konyha és az előszoba a helyén marad, a többi szobát szabadon rendezheted.</li>
+        <li>3D, Bejárás: amire koppintasz, az kinyílik; a bútort arrébb teheted.</li>
+        <li>3D, Színezés: amire koppintasz, annak a színét állítod. Ilyenkor semmi nem nyílik ki.</li>
         <li>Az „Új változat” lemásolja a mostanit. Így kipróbálhatsz egy másik elrendezést, a régi is megmarad.</li>
       </ul>
       <h3>Mentés másolatként</h3>
@@ -363,7 +364,7 @@ function detail(c){const w=c.w,d=c.d,x=-w/2,y=-d/2;switch(c.kind){
  case 'rug':return `<rect class="det" x="${x+6}" y="${y+6}" width="${w-12}" height="${d-12}" stroke-dasharray="3 3"/>`;
  default:return ''}}
 function itemSvg(id,it,probs){const c=catOf(it),w=c.w,d=c.d,cls=probs.some(p=>p[0]==='b')?'bad':probs.length?'warn':'';
- const col=/^#[0-9a-f]{6}$/i.test(c.color||'')?c.color:(COL[c.cat]||'#e6e1d6');
+ const col=/^#[0-9a-f]{6}$/i.test(it.szin||c.color||'')?(it.szin||c.color):(COL[c.cat]||'#e6e1d6');
  const a=rad(it.r||0),ew=Math.abs(Math.cos(a))*w+Math.abs(Math.sin(a))*d,eh=Math.abs(Math.sin(a))*w+Math.abs(Math.cos(a))*d;
  const nm=c.name||'';const fs=Math.max(7,Math.min(14,ew/(Math.max(6,nm.length)*.52)));
  const body=c.kind==='ldesk'?`<path class="body" d="${lPath(c)}"${it.flip?' transform="scale(-1 1)"':''} fill="${col}" fill-opacity=".92"/>`:c.kind==='round'?`<ellipse class="body" rx="${w/2}" ry="${d/2}" fill="${col}"/>`:`<rect class="body" x="${-w/2}" y="${-d/2}" width="${w}" height="${d}" rx="${c.kind==='table'?4:1.5}" fill="${col}" fill-opacity="${c.kind==='rug'?.55:.92}"/>`;
@@ -578,8 +579,8 @@ $('b3k').onclick=()=>window.L3.konyha();$('b3e').onclick=()=>window.L3.eloszoba(
 $('b3d').onclick=()=>window.L3?window.L3.nyit():setStatus('A 3D-nézet nem töltődött be','warn');
 }
 </script>
-<script src="konyha3d.js"></script>
-<script src="eloszoba3d.js"></script>
-<script src="lakas3d.js"></script>
+<script src="konyha3d.js?v=2"></script>
+<script src="eloszoba3d.js?v=2"></script>
+<script src="lakas3d.js?v=2"></script>
 </body>
 </html>
