@@ -43,7 +43,7 @@ main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 360px;min-height:0}
 .tbar{position:absolute;left:10px;top:10px;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(100% - 20px)}
 .tbar button,.tbar select{background:var(--bg)}.tbar select{width:auto}
 .fix2d{pointer-events:none}.fix2d .el{stroke:#262a30;stroke-width:.8}.fix2d .vk{fill:none;stroke:#4b535c;stroke-width:.6}.fix2d .fl{fill:#fff}.fix2d text{fill:#1c2127;text-anchor:middle}.fix2d .zl path{stroke:#2b7a4b}.fix2d .zl text{fill:#2b7a4b;font-size:7px}
-.sel{position:absolute;left:10px;bottom:10px;width:min(600px,calc(100% - 20px));background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.12);display:none}
+.sel{flex:none;background:var(--bg);border-bottom:2px solid var(--dim);padding:12px;display:none}
 .sel.show{display:block}
 .sel .t{font-weight:600;font-family:"IBM Plex Sans Condensed",sans-serif;font-size:17px}
 .sel .m{color:var(--mute);font-size:13px}
@@ -120,8 +120,13 @@ dialog:has(.note){width:min(700px,94vw)}
  .stage{height:68vh;min-height:420px}
  aside{border-left:0;border-top:1px solid var(--line)}
  .pane{max-height:none}
+ .sel{position:fixed;left:0;right:0;bottom:0;z-index:9;border-bottom:0;border-top:2px solid var(--dim);padding:8px 12px 10px;box-shadow:0 -6px 24px rgba(0,0,0,.15);max-height:70vh;overflow:auto}
+ .sel:not(.mind) .tobb{display:none!important}.sel .tb{display:inline-block!important}
+ .sel .row{margin-top:6px}.sel .row button{padding:0 10px}
 }
 @media(max-width:600px){header h1{font-size:19px}.sel .row input[type=range]{width:100%}}
+.sel .tb{display:none}.mr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px;margin:8px 0 4px}.mz label{display:block;font-size:13px;color:var(--mute);margin:0 0 3px}.mz>div{display:flex;gap:3px}.mz button{flex:1 1 34px;min-width:0;min-height:44px;padding:0;font-size:20px;line-height:1}.mz input{flex:1 1 42px;width:42px;min-width:0;min-height:44px;text-align:center;font-size:16px;padding:4px 0;-moz-appearance:textfield}.mz input::-webkit-inner-spin-button{display:none}
+.lnk{background:none!important;border:0!important;padding:0 2px!important;min-height:0!important;color:var(--dim)!important;text-decoration:underline;font:inherit}
 </style>
 </head>
 <body>
@@ -149,9 +154,9 @@ dialog:has(.note){width:min(700px,94vw)}
       <button id="bSnap" class="on" title="5 cm-es rács és falhoz tapadás">Tapadás</button>
       <select id="bFit" aria-label="Ugrás helyiségre"></select>
     </div>
-    <div class="sel" id="sel"></div>
   </div>
   <aside>
+    <div class="sel" id="sel"></div>
     <div class="tabs" role="tablist">
       <button class="on" data-tab="cat">Bútorok</button>
       <button data-tab="list">Lista</button>
@@ -292,10 +297,16 @@ function apply(id,v){if(v)put('items',id,v);else{del('items',id);if(S.sel===id)S
 function undo(){const h=hist.pop();if(!h)return;redo.push(h);apply(h.id,h.before)}
 function redoF(){const h=redo.pop();if(!h)return;hist.push(h);apply(h.id,h.after)}
 
-const catOf=it=>S.cat.get(it.cat)||builtins.find(b=>b.id===it.cat)||it.snap||{name:'?',w:50,d:50,kind:'box'};
+const catAlap=it=>S.cat.get(it.cat)||builtins.find(b=>b.id===it.cat)||it.snap||{name:'?',w:50,d:50,kind:'box'};
+// it.m = ennek az egy darabnak a saját mérete {w,d,h,z}; a névben szereplő méret is követi
+const meretes=new WeakMap();
+function catOf(it){const c=catAlap(it);if(!it.m)return c;const e=meretes.get(it);if(e&&e.c===c)return e.o;const o={...c,...it.m};
+ o.name=String(c.name||'').replace(c.w+'×'+c.d,o.w+'×'+o.d).replace(c.w+' széles',o.w+' széles').replace(c.h+' magas',o.h+' magas');if(c.h&&o.h<c.h)o.name=o.name.replace('plafonig',o.h+' magas');
+ if(c.kind==='ldesk'){o.aw=Math.min(c.aw||40,o.w-10);o.ad=Math.min(c.ad||60,o.d-10)}meretes.set(it,{c,o});return o}
+const magas=c=>c.h||window.L3?.MAG[c.kind]||80;
 const allCat=()=>builtins.concat([...S.cat.entries()].map(([id,c])=>({...c,id})));
 // a nappali (n…) és a háló (h…) választott elrendezése; a valt nélküli bútor mindig látszik
-const valaszt=r=>S.feluletek.get(S.plan+'__szoba-'+r)?.def?.v||'';
+const valaszt=r=>{const v=S.feluletek.get(S.plan+'__szoba-'+r)?.def?.v||'';return r===0&&v?'n3':v};// a nappalinál csak az n3 maradt (12-30)
 const lat=it=>it.plan===S.plan&&(!it.valt||it.valt===valaszt({n:0,h:1,d:3}[it.valt[0]]));
 const planName=id=>S.plans.get(id)?.name||(id==='k4'?'A lakásunk':'Névtelen változat');
 const planIds=()=>{const s=new Set(['k4',...S.plans.keys()]);for(const it of S.items.values())s.add(it.plan);return [...s]};
@@ -393,11 +404,14 @@ function render(){
  $('bUndo').disabled=!hist.length;$('bRedo').disabled=!redo.length}
 
 function renderSel(){const el=$('sel'),it=S.sel&&S.items.get(S.sel);el.classList.toggle('show',!!it);if(!it)return;
+ if(!S.selUj&&document.activeElement?.dataset?.a==='mt'&&document.activeElement.dataset.id===S.sel)return;S.selUj=false;// gépelés közben nem írjuk felül
+ const mez=(k,l,v)=>`<div class="mz"><label for="mt-${k}">${l}</label><div><button data-a="mm" data-k="${k}" data-s="-5" aria-label="${l}: 5 centivel kevesebb">−</button><input id="mt-${k}" data-a="mt" data-k="${k}" data-id="${esc(S.sel)}" type="number" inputmode="numeric" step="1" value="${v}"${it.lock?' disabled':''}><button data-a="mm" data-k="${k}" data-s="5" aria-label="${l}: 5 centivel több">+</button></div></div>`;
  const c=catOf(it),pr=probCache.get(S.sel)||[],url=safeUrl(c.url);
- el.innerHTML=`<div class="t"></div><div class="m">${c.w} × ${c.d} cm${c.h?' · magas: '+esc(c.h)+' cm':''}${c.clr?' · nyitási hely elől: '+c.clr+' cm':''}${c.price?' · '+Number(c.price).toLocaleString('hu-HU')+' Ft':''}</div>
+ el.innerHTML=`<div class="t"></div><div class="mr">${mez('w','Szélesség',c.w)}${mez('d','Mélység',c.d)}${/^(falipolc|rug)$/.test(c.kind)?'':mez('h','Magasság',magas(c))}${c.z?mez('z','Padlótól',c.z):''}</div><div class="m">Centiben${it.m?' · <button class="lnk" data-a="mv">Eredeti méret</button>':''}${c.clr?' · nyitási hely elől: '+c.clr+' cm':''}${c.price?' · '+Number(c.price).toLocaleString('hu-HU')+' Ft':''}</div>
  <div class="probs">${pr.length?pr.map(p=>`<div class="${p[0]}">${p[0]==='b'?'✕':'!'} ${esc(p[1])}</div>`).join(''):'<span style="color:var(--ok)">✓ Elfér, semmibe nem ütközik</span>'}</div>
- <div class="row"><button data-a="rl" title="Forgatás balra 90°">⟲ 90°</button><button data-a="rr" title="Forgatás jobbra 90°">⟳ 90°</button><input type="range" min="-180" max="180" step="1" value="${Math.round(((it.r||0)+540)%360-180)}" data-a="rng" aria-label="Finom forgatás"><span class="m" id="deg">${Math.round(it.r||0)}°</span><button data-a="wall" title="A legközelebbi fal irányához forgat">Falhoz igazít</button></div>
- <div class="row"><button data-a="flip">Tükrözés</button><button data-a="dup">Másolat</button><button data-a="lock" class="${it.lock?'on':''}">${it.lock?'Zárolva':'Zárolás'}</button><button data-a="edit">Név, méret</button><button data-a="del" class="dang">Törlés</button>${url?`<a class="lk" style="min-height:40px;padding:0 12px" href="${esc(url)}" target="_blank" rel="noopener">Termékoldal ↗</a>`:''}<button data-a="x" title="Kijelölés vége (Esc)">Kész</button></div>`;
+ <div class="row"><button data-a="rl" title="Forgatás balra 90°">⟲ 90°</button><button data-a="rr" title="Forgatás jobbra 90°">⟳ 90°</button><button data-a="del" class="dang">Törlés</button><button class="tb" data-a="tobb">${el.classList.contains('mind')?'Kevesebb':'Több…'}</button><button data-a="x" class="pri" title="Kijelölés vége (Esc)">Kész</button></div>
+ <div class="row tobb"><input type="range" min="-180" max="180" step="1" value="${Math.round(((it.r||0)+540)%360-180)}" data-a="rng" aria-label="Finom forgatás"><span class="m" id="deg">${Math.round(it.r||0)}°</span><button data-a="wall" title="A legközelebbi fal irányához forgat">Falhoz igazít</button></div>
+ <div class="row tobb"><button data-a="flip">Tükrözés</button><button data-a="dup">Másolat</button><button data-a="lock" class="${it.lock?'on':''}">${it.lock?'Zárolva':'Zárolás'}</button><button data-a="edit">Név, egyéb adat</button>${url?`<a class="lk" style="min-height:40px;padding:0 12px" href="${esc(url)}" target="_blank" rel="noopener">Termékoldal ↗</a>`:''}</div>`;
  el.querySelector('.t').textContent=c.name}
 
 /* ---------- Oldalsáv ---------- */
@@ -408,7 +422,7 @@ function renderCat(){const q=S.q.toLowerCase();
  $('clist').innerHTML=arr.length?arr.map(c=>{const col=/^#[0-9a-f]{6}$/i.test(c.color||'')?c.color:(COL[c.cat]||'#e6e1d6'),url=safeUrl(c.url),r=c.w/c.d;
   return `<li><div class="sw" style="background:${col};width:${Math.round(r>1?30:30*r)}px;height:${Math.round(r>1?30/r:30)}px;justify-self:center;${c.kind==='round'?'border-radius:50%':''}"></div><div class="nm" data-add="${esc(c.id)}" role="button" tabindex="0"><b>${esc(c.name)}</b><span>${c.w}×${c.d} cm${c.h?' × '+esc(c.h):''}${c.price?' · '+Number(c.price).toLocaleString('hu-HU')+' Ft':''}${c.builtin?'':' · '+esc(c.cat||'saját')}</span></div><div class="act">${url?`<a class="lk" href="${esc(url)}" target="_blank" rel="noopener" title="Termékoldal">↗</a>`:''}${c.builtin?'':`<button data-edit="${esc(c.id)}" title="Szerkesztés">✎</button>`}</div></li>`}).join(''):'<li class="small" style="display:block">Nincs találat. Vegyél fel saját bútort a fenti gombbal.</li>'}
 function renderList(){const list=[...S.items.values()].filter(lat),g=new Map();
- list.forEach(it=>{const c=catOf(it),k=it.cat;const e=g.get(k)||{c,n:0};e.n++;g.set(k,e)});
+ list.forEach(it=>{const c=catOf(it),k=it.cat+'|'+c.w+'×'+c.d;const e=g.get(k)||{c,n:0};e.n++;g.set(k,e)});
  if(!g.size){$('plist').innerHTML='<p class="small">Itt még nincs lerakott bútor. A „Bútorok” fülön koppints egyre.</p>';return}
  let sum=0,hasP=false;const rows=[...g.values()].sort((a,b)=>a.c.name.localeCompare(b.c.name,'hu')).map(({c,n})=>{const url=safeUrl(c.url);if(c.price){sum+=c.price*n;hasP=true}
   return `<tr><td>${url?`<a href="${esc(url)}" target="_blank" rel="noopener" style="color:var(--dim)">${esc(c.name)}</a>`:esc(c.name)}<div class="small">${c.w}×${c.d} cm</div></td><td class="n">${n} db</td><td class="n">${c.price?(c.price*n).toLocaleString('hu-HU')+' Ft':'—'}</td></tr>`}).join('');
@@ -425,8 +439,8 @@ function ask(title,fields,okText='Mentés',extra=''){return new Promise(res=>{co
  d.onclose=()=>{if(d.returnValue==='ok'){const o={};fields.forEach(x=>{if(x.k){const e=$('f-'+x.k);o[x.k]=x.type==='number'?(e.value===''?0:parseFloat(e.value.replace(',','.'))):e.value.trim()}});res(o)}else res(d.returnValue==='extra'?'extra':null)};
  d.returnValue='';d.showModal()})}
 async function editCat(id,itemId){const bi=id&&builtins.find(b=>b.id===id);
- const own=id&&!bi&&S.cat.get(id),snap=itemId&&S.items.get(itemId)?.snap;
- const c=bi?{...bi,name:bi.name+' (saját)'}:own?{...own}:snap?{...snap}:{name:'',w:'',d:'',kind:'box',cat:'Saját',clr:0};
+ const own=id&&!bi&&S.cat.get(id),ez=itemId&&S.items.get(itemId),snap=ez?.snap;
+ const c=ez?.m?{...catOf(ez)}:bi?{...bi,name:bi.name+' (saját)'}:own?{...own}:snap?{...snap}:{name:'',w:'',d:'',kind:'box',cat:'Saját',clr:0};
  if(!own)id=null;
  const o=await ask(id?'Bútor szerkesztése':'Saját bútor',[
   {k:'name',l:'Név (pontosan, hogy visszakereshető legyen)',v:c.name,wide:1,req:1},
@@ -443,8 +457,8 @@ async function editCat(id,itemId){const bi=id&&builtins.find(b=>b.id===id);
  if(o.h)data.h=Math.round(o.h);if(safeUrl(o.url))data.url=o.url;if(o.price)data.price=Math.round(o.price);if(o.note)data.note=o.note;
  if(o.kind===c.kind)for(const k of EXTRA)if(k!=='h'&&c[k])data[k]=c[k];
  const nid=id||'c-'+uid();put('catalog',nid,data);renderCat();
- if(itemId&&!id){const it=S.items.get(itemId);if(it){change(itemId,{...it,cat:nid,snap:snapshotOf(data)});S.sel=itemId}}
- else if(id)for(const [iid,it] of S.items)if(it.cat===id)put('items',iid,{...it,snap:snapshotOf(data)});
+ if(itemId&&!id){const it=S.items.get(itemId);if(it){change(itemId,{...it,cat:nid,m:null,snap:snapshotOf(data)});S.sel=itemId}}
+ else if(id)for(const [iid,it] of S.items)if(it.cat===id)put('items',iid,{...it,m:iid===itemId?null:it.m||null,snap:snapshotOf(data)});
  if(!id&&!itemId)addItem(nid);render()}
 
 /* ---------- Generátor ---------- */
@@ -474,8 +488,20 @@ function addItem(cid){const c=allCat().find(x=>x.id===cid);if(!c)return;const id
  let pos=[cx,cy];search:for(let r=0;r<=700;r+=20){const n=r?Math.ceil(2*Math.PI*r/20):1;for(let i=0;i<n;i++){const x=Math.round((cx+r*Math.cos(2*Math.PI*i/n))/5)*5,y=Math.round((cy+r*Math.sin(2*Math.PI*i/n))/5)*5;
   const t={plan:S.plan,cat:cid,x,y,r:0,snap:snapshotOf(c)};if(!problems(t,objs.concat(t)).length){pos=[x,y];break search}}}
  change(id,{plan:S.plan,cat:cid,x:pos[0],y:pos[1],r:0,snap:snapshotOf(c)});S.sel=id;render();
- if(innerWidth<=900)$('stage').scrollIntoView({behavior:'smooth',block:'start'})}
+ if(innerWidth<=900){$('stage').scrollIntoView({block:'start'});latsszon()}}
 function upd(fn){const id=S.sel,it=S.items.get(id);if(!it)return;const n={...it};fn(n);n.r=((Math.round(n.r*10)/10)%360+360)%360;change(id,n)}
+/* Egy darab méretezése. Amelyik oldala falnál áll, az ott marad; ha egyik sem, a közepe marad helyben. */
+const HATAR={gardrob:{w:60,h:130},tarolofal:{w:38,h:130},alacsony:{w:40,h:60},ldesk:{w:60,d:80}};
+function meret(id,k,v){const it=S.items.get(id);if(!it||!isFinite(v))return;if(it.lock){setStatus('Zárolt bútor — előbb oldd fel','warn');return}
+ const c=catOf(it),also=HATAR[c.kind]?.[k]||(k==='z'?0:c.kind==='falipolc'||c.kind==='parafa'||k==='h'?1:5),felso=k==='z'?250:k==='h'?262-(c.z||0):700,uj=Math.max(also,Math.min(felso,Math.round(v)));if(uj!==Math.round(v))setStatus((uj===also?'Legalább ':'Legfeljebb ')+uj+' cm lehet','warn'),setTimeout(allapot,4000);
+ const alap=k==='h'?magas(c):c[k]||0;S.selUj=true;if(uj===alap){render();return}
+ change(id,atmeretez(it,k,uj));latsszon()}
+function atmeretez(it,k,uj){const c=catOf(it),n={...it,m:{...it.m,w:c.w,d:c.d,[k]:uj}};if(c.h&&k!=='h')n.m.h=c.h;
+ if(k==='w'||k==='d'){const alap=c[k],fal=e=>[-.35,0,.35].filter(t=>{const p=k==='w'?world(it,e*(c.w/2+6),t*c.d):world(it,t*c.w,e*(c.d/2+6));return !onFloor(p[0],p[1])}).length>1,a=fal(-1),b=fal(1),el=a===b?0:(uj-alap)/2*(a?1:-1),[x,y]=k==='w'?world(it,el,0):world(it,0,el);n.x=Math.round(x*2)/2;n.y=Math.round(y*2)/2}
+ return n}
+function eredetiMeret(id){const it=S.items.get(id),c=catAlap(it);let n=atmeretez(it,'w',c.w);n=atmeretez(n,'d',c.d);delete n.m;S.selUj=true;change(id,n)}
+// telefonon a panel alul van: ha takarná a kijelölt bútort, a rajzot feljebb csúsztatjuk
+function latsszon(){const b=svg.querySelector('.selbox'),p=$('sel');if(!b||getComputedStyle(p).position!=='fixed')return;const t=b.getBoundingClientRect().bottom+12-p.getBoundingClientRect().top;if(t>0){vb.y+=t*Math.max(vb.w/svg.clientWidth,vb.h/svg.clientHeight);setVB()}}
 function nearestWallAngle(it){let best=null,bd=1e9;for(const [a,b] of segs){const vx=b[0]-a[0],vy=b[1]-a[1],L2=vx*vx+vy*vy;let t=((it.x-a[0])*vx+(it.y-a[1])*vy)/L2;t=Math.max(0,Math.min(1,t));const dd=Math.hypot(a[0]+t*vx-it.x,a[1]+t*vy-it.y);if(dd<bd){bd=dd;best=Math.atan2(vy,vx)*180/Math.PI}}
  let r=best;const cur=it.r||0;let k=Math.round((cur-r)/90);return r+k*90}
 function wallSnap(it){const c=catOf(it),a=rad(it.r||0);if(Math.abs(Math.sin(2*a))>0.01)return it;
@@ -487,7 +513,7 @@ function wallSnap(it){const c=catOf(it),a=rad(it.r||0);if(Math.abs(Math.sin(2*a)
 
 /* ---------- Mutató: húzás, forgatás, pásztázás, mérés, csípés ---------- */
 const ptrs=new Map();let drag=null;
-svg.addEventListener('pointerdown',e=>{svg.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+svg.addEventListener('pointerdown',e=>{if(document.activeElement?.dataset?.a==='mt')document.activeElement.blur();svg.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
  if(ptrs.size===2){const [a,b]=[...ptrs.values()];drag={type:'pinch',d0:Math.hypot(a.x-b.x,a.y-b.y),vb0:{...vb},c:toCm({clientX:(a.x+b.x)/2,clientY:(a.y+b.y)/2})};return}
  const p=toCm(e),t=e.target;
  if(S.mode==='measure'){S.ms=[{x:p.x,y:p.y},{x:p.x,y:p.y}];drag={type:'ms'};render();return}
@@ -505,25 +531,28 @@ svg.addEventListener('pointermove',e=>{if(ptrs.has(e.pointerId))ptrs.set(e.point
 function endPtr(e){ptrs.delete(e.pointerId);if(!drag)return;const d=drag;
  if(d.type==='pinch'){if(ptrs.size<2)drag=null;return}drag=null;dragId=null;
  if(d.type==='pan'&&!d.moved&&S.sel){S.sel=null;render()}
- if(d.type==='move'||d.type==='rot'){const now=S.items.get(d.id);S.items.set(d.id,d.orig);change(d.id,now)}}
+ if(d.type==='move'||d.type==='rot'){const now=S.items.get(d.id);S.items.set(d.id,d.orig);change(d.id,now);latsszon()}}
 svg.addEventListener('pointerup',endPtr);svg.addEventListener('pointercancel',endPtr);
 svg.addEventListener('wheel',e=>{e.preventDefault();const p=toCm(e);zoomAt(p.x,p.y,Math.exp(e.deltaY*0.0015))},{passive:false});
 
 /* ---------- Gombok ---------- */
 $('sel').addEventListener('click',e=>{const a=e.target.dataset?.a;if(!a)return;const it=S.items.get(S.sel);if(!it)return;
  if(a==='x'){S.sel=null;render();return}
+ if(a==='tobb'){$('sel').classList.toggle('mind');render();return}
  if(a==='lock'){upd(n=>n.lock=!n.lock);return}
  if(a==='edit'){editCat(it.cat,S.sel);return}
+ if(a==='mm'){const k=e.target.dataset.k,c=catOf(it);meret(S.sel,k,(k==='h'?magas(c):c[k]||0)+ +e.target.dataset.s);return}
  if(it.lock&&a!=='dup'){setStatus('Zárolt bútor — előbb oldd fel','warn');return}
  if(a==='rl')upd(n=>n.r=Math.round(((n.r||0)-90)/90)*90);
  if(a==='rr')upd(n=>n.r=Math.round(((n.r||0)+90)/90)*90);
+ if(a==='mv')eredetiMeret(S.sel);
  if(a==='flip')upd(n=>n.flip=!n.flip);
  if(a==='wall')upd(n=>n.r=nearestWallAngle(n));
  if(a==='del'){change(S.sel,null)}
  if(a==='dup'){const id='i-'+uid();const c=catOf(it);change(id,{...it,lock:false,x:it.x+20,y:it.y+20});S.sel=id;render()}});
 $('sel').addEventListener('input',e=>{if(e.target.dataset.a!=='rng')return;const it=S.items.get(S.sel);if(!it||it.lock)return;if(!S.rngOrig)S.rngOrig={...it};S.items.set(S.sel,{...it,r:+e.target.value});$('deg').textContent=e.target.value+'°';
  const g=svg.querySelector(`.it[data-id="${S.sel}"]`);if(g)g.setAttribute('transform',`translate(${it.x} ${it.y}) rotate(${e.target.value})`)});
-$('sel').addEventListener('change',e=>{if(e.target.dataset.a!=='rng')return;const it=S.items.get(S.sel);if(!it||it.lock)return;const now={...it,r:+e.target.value};if(S.rngOrig)S.items.set(S.sel,S.rngOrig);S.rngOrig=null;change(S.sel,now)});
+$('sel').addEventListener('change',e=>{const q=e.target.dataset;if(q.a==='mt'){const v=parseFloat(e.target.value);if(isFinite(v))meret(q.id,q.k,v);else{S.selUj=true;render()}return}if(e.target.dataset.a!=='rng')return;const it=S.items.get(S.sel);if(!it||it.lock)return;const now={...it,r:+e.target.value};if(S.rngOrig)S.items.set(S.sel,S.rngOrig);S.rngOrig=null;change(S.sel,now)});
 $('bUndo').onclick=undo;$('bRedo').onclick=redoF;$('bFit').innerHTML=NEZET.map(q=>`<option value="${q[0]}">${q[1]}</option>`).join('');$('bFit').onchange=e=>{const v=e.target.value;v===''?fit():fitR(+v)};
 $('bMeasure').onclick=()=>{S.mode=S.mode==='measure'?'':'measure';if(!S.mode)S.ms=null;$('bMeasure').classList.toggle('on',!!S.mode);S.mode?setStatus('Mérés: húzz egy vonalat a rajzon'):allapot();render()};
 $('bClr').onclick=()=>{S.showClr=S.showClr===false;$('bClr').classList.toggle('on',S.showClr!==false);render()};
@@ -543,7 +572,7 @@ $('bPlanDel').onclick=async()=>{const n=[...S.items.values()].filter(it=>it.plan
  if(!await ask('Változat törlése',[{type:'msg',l:`„${esc(planName(S.plan))}” és benne ${n} bútor törlődik. Ezt nem lehet visszavonni.`}],'Törlés'))return;
  for(const [id,it] of [...S.items.entries()])if(it.plan===S.plan)del('items',id);for(const k of ['feluletek','ledek'])for(const [id,f] of [...S[k].entries()])if(f.plan===S.plan)del(k,id);if(S.plans.has(S.plan))del('plans',S.plan);S.plan='k4';ir(LS+'-plan','k4');hist=[];redo=[];render()};
 const copy=async(t,ok)=>{try{await navigator.clipboard.writeText(t);setStatus(ok,'ok')}catch(e){$('imp').value=t;setStatus('Nem sikerült másolni — a szöveg az Adatok fülön van','warn')}};
-$('bCopyList').onclick=()=>{const list=[...S.items.values()].filter(lat),m=new Map();list.forEach(it=>{const c=catOf(it);const e=m.get(it.cat)||{c,n:0};e.n++;m.set(it.cat,e)});
+$('bCopyList').onclick=()=>{const list=[...S.items.values()].filter(lat),m=new Map();list.forEach(it=>{const c=catOf(it);const k=it.cat+'|'+c.w+'×'+c.d,e=m.get(k)||{c,n:0};e.n++;m.set(k,e)});
  copy(planName(S.plan)+'\n'+[...m.values()].map(({c,n})=>`- ${n} db ${c.name} (${c.w}×${c.d} cm)${c.url?' '+c.url:''}`).join('\n'),'Lista a vágólapon')};
 $('bExport').onclick=()=>copy(JSON.stringify({...obj3(),v:1,cat:Object.fromEntries(S.cat),items:Object.fromEntries(S.items),plans:Object.fromEntries(S.plans)}),'Mentés a vágólapon');
 $('bImport').onclick=()=>{let o;try{o=JSON.parse($('imp').value)}catch(e){$('dmsg').textContent='Ez nem érvényes mentés.';return}
@@ -587,9 +616,9 @@ $('b3k').onclick=()=>window.L3.konyha();$('b3e').onclick=()=>window.L3.eloszoba(
 $('b3d').onclick=()=>window.L3?window.L3.nyit():setStatus('A 3D-nézet nem töltődött be','warn');
 }
 </script>
-<script src="konyha3d.js?v=4"></script>
-<script src="eloszoba3d.js?v=4"></script>
-<script src="szobak3d.js?v=4"></script>
-<script src="lakas3d.js?v=4"></script>
+<script src="konyha3d.js?v=5"></script>
+<script src="eloszoba3d.js?v=5"></script>
+<script src="szobak3d.js?v=5"></script>
+<script src="lakas3d.js?v=5"></script>
 </body>
 </html>

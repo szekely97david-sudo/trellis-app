@@ -349,7 +349,7 @@ const res=(d,c,h)=>'<details class="res" data-d="'+d+'"'+(nyitottak.has(d)?' ope
 let pmodVolt;
 const pmod=()=>{if(kam.felul)return null;const r=roomAt(kam.x,kam.y);return r===8?KON:r===4||r===5?ELO:r===0||r===1?SZ.mod[r]:r===2||r===3?SZ.mod[3]:null};
 // telefonon a panel csukva van: belépéskor szólunk, hogy itt lehet választani
-function szobaSzol(){if(pmodVolt&&pmodVolt.r!==undefined&&$('v3p').classList.contains('zart'))uzen(SZ.SZOBA[pmodVolt.r].n+(pmodVolt.r===3?': itt nézheted meg a berendezett dolgozót.':': 3 elrendezés közül választhatsz.')+' Nyisd ki a panelt a ▴ gombbal.')}
+function szobaSzol(){if(pmodVolt&&pmodVolt.r!==undefined&&$('v3p').classList.contains('zart'))uzen(SZ.SZOBA[pmodVolt.r].n+(SZ.SZOBA[pmodVolt.r].v.length>1?': 3 elrendezés közül választhatsz.':': itt teheted be a berendezést.')+' Nyisd ki a panelt a ▴ gombbal.')}
 function pBejar(){pmodVolt=pmod();if(kam.felul&&!kivB)return SZ.valaszto(0)+SZ.valaszto(1)+SZ.valaszto(3);if(kivB&&B.S.items.has(kivB)&&B.lat(B.S.items.get(kivB)))return pButor()+'<br><button data-a="kesz">Kész</button>';
  return '<p class="small">Koppints ajtóra, fiókra: kinyílik. Koppints egy bútorra: arrébb teheted.</p>'+(pmodVolt?pmodVolt.panelHtml():'<button data-a="ujbutor">+ Új bútor a felülnézetben</button>')}
 let kivE='',kivResz='';
@@ -472,6 +472,6 @@ function valtozas(e){const t=e.target;if(t.id==='v3f'){if(t.files[0])kepBe(t.fil
  panel(true)}
 function nyit(){if(!vaszon)felepit();let jo=false;try{jo=glIndit()}catch(e){console.error(e)}if(!jo){B.setStatus('Ezen az eszközön nem indul el a 3D (WebGL hiányzik)','warn');return}nyitva=true;$('v3').classList.add('nyit');document.body.style.overflow='hidden';if(window.innerWidth<=900&&!kivalasztott){$('v3p').classList.add('zart');$('v3z').textContent='▴'}piszkos();panel(true);szobaSzol()}
 function zar(){nyitva=false;$('v3').classList.remove('nyit');document.body.style.overflow='';B.render()}
-window.L3={nyit,konyha:()=>{ful='bejar';kivB='';nyit();KON.odaall('be')},eloszoba:()=>{ful='bejar';kivB='';nyit();ELO.odaall('be')},KON,ELO,SZ,fix2d,valtozott:()=>{fix2=null;if(nyitva)piszkos()},_proba:{epit,halok:()=>halok,kam,kamera,latszik,talalat,festMinta,stilus,setMod:m=>{mod=m},lux:()=>lux,szabad,ROOMS,forrasok,HELY,homog,foszin,pFelulet,pLed,ujLed,felepit,kattint,valasz:k=>{kivalasztott=k;kivCimke=k},hossz,ledek}};
+window.L3={MAG,nyit,konyha:()=>{ful='bejar';kivB='';nyit();KON.odaall('be')},eloszoba:()=>{ful='bejar';kivB='';nyit();ELO.odaall('be')},KON,ELO,SZ,fix2d,valtozott:()=>{fix2=null;if(nyitva)piszkos()},_proba:{epit,halok:()=>halok,kam,kamera,latszik,talalat,festMinta,stilus,setMod:m=>{mod=m},lux:()=>lux,szabad,ROOMS,forrasok,HELY,homog,foszin,pFelulet,pLed,ujLed,felepit,kattint,valasz:k=>{kivalasztott=k;kivCimke=k},hossz,ledek}};
 B.render();
 })();

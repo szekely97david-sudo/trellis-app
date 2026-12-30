@@ -1,4 +1,4 @@
-/* A nappali és a háló választható elrendezései (3-3), és a dolgozó (kis szoba + közlekedő egyben, d1), a lakas3d.js hívja: window.SZOBAK3D(api).
+/* A háló három választható elrendezése, a nappali (n3; az n1, n2 12-30-án kikerült) és a dolgozó (kis szoba + közlekedő egyben, d1), a lakas3d.js hívja: window.SZOBAK3D(api).
    A helyek a 2026-12-30-i ChatGPT-tervből valók, lakáskoordinátában (cm); a háló origója (0,359).
    Kiválasztáskor a bútorok rendes items-elemek lesznek (valt:'n1' stb.), ezért mozgathatók, színezhetők, és elrendezésenként külön mentődnek.
    A választás: feluletek/<terv>__szoba-<0|1|3> {def:{v}}. A láthatóságot a berendezo.html lat() függvénye dönti el. */
@@ -36,14 +36,7 @@ const DOLG=()=>[t('tarolo','Tárolófal 228×30, plafonig','tarolofal',[487,517,
 const VALT={
  d1:{r:3,n:'1. Dolgozó és gardrób egyben',rov:'Tárolófal, alacsony gardrób az asztal előtt, bontott gipszkarton fallal',jo:['Rengeteg tároló: a két nagy bútor együtt kb. 2,5 m³.','A tárolófal és az asztal között 67 cm az út, elöl szabad az átjáró.','A közlekedőből nem látszik rá a gépedre, a fény mégis átjön.'],
   ro:['A gipszkarton falat és a kis szoba ajtaját el kell bontani, így a dolgozó nem csukható be.','Az 50 cm mély gardrób vállfának szűk, 125 cm magasan csak ing, póló, nadrág lóg el benne.'],l:DOLG},
- n1:{r:0,n:'1. Íróasztal a TV mellett',rov:'Szárító a jobb alsó sarokban, 170-es gardrób',jo:['A legjobban szétváló helyek: lehet egyszerre dolgozni és teregetni.','A bejárat mellett 90 cm az út.'],
-  ro:['A szárító közvetlenül a kanapé mellett áll.','Étkezéskor a dolgozószéket be kell tolni.'],ajanl:1,
-  l:()=>[gardrob(170,[70,45,48]),tv(175),asztal(330,440,0,60,0),szek(380,62,180),kanape(),szarito(408,530,286,342,180),etkezo(505,530,105,180,90),szekek(),konyves()]},
- n2:{r:0,n:'2. Íróasztal a sarokban',rov:'Szárító az ajtó és a TV között, 155-ös gardrób',jo:['Az íróasztal csendesebb helyen, a sarokban van.'],
-  ro:['Belépve rögtön a kiterített ruhák látszanak.','Teregetéskor szűkebb a bejárat.','A TV 50 cm-rel balra van a kanapé közepétől.'],
-  l:()=>[gardrob(155,[65,40,42]),tv(160),szarito(316,438,0,56,0),kanape(),asztal(420,530,282,342,180),szek(475,280,0),etkezo(505,530,105,180,90),szekek(),konyves()]},
- n3:{r:0,n:'3. A legnagyobb gardrób',rov:'200-as gardrób, szárító a jobb falnál',jo:['30 cm-rel több gardrób, mint az elsőben.','A TV pontosan a kanapéval szemben van.'],
-  ro:['A dolgozószék és a teregetőhely átfedi egymást: egyszerre nem kényelmes.','A 4 összecsukott széknek nincs kijelölt helye.'],
+ n3:{r:0,n:'Kiinduló nappali',rov:'A felülnézetben koppints egy bútorra, és állítsd a méretét',jo:[],ro:[],
   l:()=>[gardrob(200,[85,50,57]),tv(210),etkezo(365,440,0,25,0),kanape(),asztal(405,515,282,342,180),szek(434,280,0),szarito(474,530,105,227,90),konyves()]},
  h1:{r:1,n:'1. Magas szekrény az ágy mellett',rov:'Fali polcok az ajtók mellett',jo:['Van rendes mélységű (55 cm) szekrény.','Az ágy mindkét oldala járható: 88 és 58 cm.'],
   ro:['Csak egy keskeny szekrény van.','A jobb polc nagy részét a nyitott közlekedőajtó eltakarja.'],ajanl:1,
@@ -55,7 +48,7 @@ const VALT={
  h3:{r:1,n:'3. Elforgatott ágy',rov:'Fejtámla a kis szoba falánál',jo:['Az ágy végénél, az ablak felé 82 cm marad.','A nappalival szembeni fal üresen marad.'],
   ro:['Az ágy egyik oldalán csak 41 cm van.','A közlekedőajtó íve 23 cm-re jön az ágyhoz.','Nincs vállfás ruhának való szekrény.'],
   l:()=>[agy([82,292,156,302],90),ejj('ejb',[257,292,136,156],90),ejj('ejj',[257,292,302,332],90),kisPolc(),sekely()]}};
-const SZOBA=[{n:'Nappali',v:['n1','n2','n3'],nez:{ajto:['Az ajtóból',500,55,238,-10],kanape:['A kanapéról',285,275,0,-2,112],ablak:['Az ablaktól',60,215,95,-10],halo:['A hálóajtóból',105,325,48,-8]}},
+const SZOBA=[{n:'Nappali',v:['n3'],nez:{ajto:['Az ajtóból',500,55,238,-10],kanape:['A kanapéról',285,275,0,-2,112],ablak:['Az ablaktól',60,215,95,-10],halo:['A hálóajtóból',105,325,48,-8]}},
  {n:'Háló',v:['h1','h2','h3'],nez:{nappali:['A nappaliajtóból',102,385,170,-14],kozl:['A közlekedőajtóból',272,440,222,-14],ablak:['Az ablaktól',45,470,95,-12],agy:['Az ágy felől',60,600,35,-6]}}];
 SZOBA[3]={n:'Dolgozó',v:['d1'],nez:{terv:['Fentről, mint a képen',418,384,180,-34,232],folyoso:['A folyosóról',506,378,207,-13],halo:['A hálóajtóból',312,440,125,-10],szek:['A székből',380,640,0,-4,122],ablak:['Az ablaktól',455,680,342,-12]}};
 const elo={gard:false,etk:false,alacs:false,tarolo:false};// csak ezen az eszközön, nem mentődik
@@ -74,7 +67,7 @@ function valaszto(r){const m=valasztott(r);return '<b class="cim">'+SZOBA[r].n+(
 function panelHtml(r){const v=VALT[valasztott(r)];let o=valaszto(r);if(v){
   if(r===0)o+='<div class="seg">'+g('gard','',elo.gard?'Gardrób becsukása':'Gardrób kinyitása',elo.gard)+g('etk','',elo.etk?'Asztal összecsukása':'Étkezés 4 főre',elo.etk)+'</div>';
   if(r===3)o+='<div class="seg">'+g('alacs','',elo.alacs?'Gardrób becsukása':'Gardrób kinyitása',elo.alacs)+g('tarolo','',elo.tarolo?'Tárolófal becsukása':'Tárolófal kinyitása',elo.tarolo)+'</div>';
-  o+='<ul class="small vjr">'+v.jo.map(s=>'<li>✓ '+s+'</li>').join('')+v.ro.map(s=>'<li>– '+s+'</li>').join('')+'</ul>'}
+  if(v.jo.length+v.ro.length&&!meglevo(valasztott(r)).some(e=>e[1].m))o+='<ul class="small vjr">'+v.jo.map(s=>'<li>✓ '+s+'</li>').join('')+v.ro.map(s=>'<li>– '+s+'</li>').join('')+'</ul>'}
  o+=A.res('sz-nez'+r,'Honnan nézzem?','<div class="seg">'+Object.keys(SZOBA[r].nez).map(k=>g('nez',r+':'+k,SZOBA[r].nez[k][0])).join('')+'</div>');
  return o+A.res('sz-tobb'+r,'Visszaállítás, üres szoba','<p class="small">Amit arrébb teszel, az csak ebben az elrendezésben változik. Amit te magad raksz le a felülnézetben, az mindegyikben látszik.</p><div class="seg">'+(v?g('alap',r,'Eredeti helyzet visszaállítása'):'')+g('v',r+':','Üres szoba',!v)+'</div>')+'<button data-a="ujbutor">+ Új bútor a felülnézetben</button>'}
 function kattint(s){const a=s.sv,p=(s.svv||'').split(':');if(a==='v')valaszd(+p[0],p[1]);if(a==='alap')alaphelyzet(+p[0]);if(a==='alacs'||a==='tarolo'){elo[a]=!elo[a];A.piszkos()}if(a==='gard'){elo.gard=!elo.gard;A.piszkos()}if(a==='etk'){elo.etk=!elo.etk;A.piszkos()}
@@ -92,36 +85,36 @@ function noveny(h,it,bx,u,v,z,le,ki,mag){const a=(it.r||0)*Math.PI/180;let s=mag
  for(let k=0;k<4;k++){const x=u-9+k*6,l=le*(.55+r()*.45);for(let q=0;q<l;q+=3.6)lev(x+(r()-.5)*4,v+ki+(r()-.5)*2.5,z+7-q,2.6+r()*1.6,3.4)}}
 function rajzol(h,it,c,q){const bx=q.bx,w=c.w,d=c.d,m=q.m,S=q.S,so=q.so,L=-w/2,F=d/2,z0=c.z||0;switch(c.kind){
  case 'tv':bx(0,-F+2,z0+m*.3,w*.4,4,m*.4,'#55585c');bx(0,1,z0,w,d-2,m,'#17181b');bx(0,F+.05,z0+2,w-4,.3,m-4,'#2b3440');return true;
- case 'gardrob':{const T=245,vak=c.vak||0,zo=c.belso||[w],ossz=zo.reduce((a,b)=>a+b,0),k=[L];zo.forEach(a=>k.push(k[k.length-1]+w*a/ossz));
+ case 'gardrob':{const T=Math.min(245,m),K=T/245,vak=c.vak||0,zo=c.belso||[w],ossz=zo.reduce((a,b)=>a+b,0),k=[L];zo.forEach(a=>k.push(k[k.length-1]+w*a/ossz));
   bx(0,-1,T,w,d-6,m-T,S);// takarás a díszlécig, kissé hátrahúzva
   const ny=elo.gard;if(!ny)bx(0,-1,8,w,d-2,T-8,S);bx(0,-3,0,w,d-8,8,so);
   if(vak)bx(L+vak/2,F-1,8,vak-.3,2,T-8,S);
   const lap=[];zo.forEach((a,i)=>{const s=i?k[i]:k[0]+vak,e=k[i+1];if(i===0){lap.push([s,(s+e)/2,1]);lap.push([(s+e)/2,e,0])}else lap.push([s,e,i%2])});
   for(const l of lap){const b=l[1]-l[0];if(ny){const u=l[2]?l[0]+1:l[1]-1;bx(u,F+b/2,8,1.8,b-.4,T-8.4,S)}else{bx((l[0]+l[1])/2,F-1,8.2,b-.4,2,T-8.6,A.arnyH(S,1.03));bx(l[2]?l[1]-4:l[0]+4,F+1,95,1.4,2,30,SOTET)}}
-  if(ny){bx(0,-F+.5,8,w,1,T-8,BEL);for(const u of k)bx(Math.max(L+.9,Math.min(-L-.9,u)),-1,8,1.8,d-3,T-8,BEL);for(const z of [8,212,T-2])bx(0,-1,z,w-2,d-3,1.8,BEL);
-   zo.forEach((a,i)=>{const s=k[i]+3,e=k[i+1]-3,b=e-s,kz=(s+e)/2,ruha=(z,hs)=>{bx(kz,-1,z,b,2.4,2.4,'#b9bec3');for(let j=0,n=Math.floor(b/6.5);j<n;j++)bx(s+(j+.5)*b/n,-1,z-4-hs+(j*7)%12,4.4,44,hs-(j*7)%12,Q[(j*3+i*2+(z>150?1:4))%10])};
+  if(ny){bx(0,-F+.5,8,w,1,T-8,BEL);for(const u of k)bx(Math.max(L+.9,Math.min(-L-.9,u)),-1,8,1.8,d-3,T-8,BEL);for(const z of [8,212*K,T-2])bx(0,-1,z,w-2,d-3,1.8,BEL);
+   zo.forEach((a,i)=>{const s=k[i]+3,e=k[i+1]-3,b=e-s,kz=(s+e)/2,ruha=(z,hs)=>{z*=K;hs*=K;bx(kz,-1,z,b,2.4,2.4,'#b9bec3');for(let j=0,n=Math.floor(b/6.5);j<n;j++)bx(s+(j+.5)*b/n,-1,z-4-hs+(j*7)%12,4.4,Math.min(44,d-5),hs-(j*7)%12,Q[(j*3+i*2+(z>150?1:4))%10])};
     if(i===0){ruha(203,82);ruha(105,82)}else if(i===1)ruha(203,140);
-    else{for(let j=0;j<3;j++){bx(kz,0,10+j*20,b,d-6,18.6,A.arnyH(BEL,1.04));bx(kz,F-2,22+j*20,14,1.6,1.4,SOTET)}for(let j=0;j<4;j++){bx(kz,-1,72+j*35,b,d-4,1.8,BEL);for(let o=0;o<2;o++)for(let p=0;p<3;p++)bx(kz+(o-.5)*b*.48,0,73.8+j*35+p*6.5,b*.42,36,6,Q[(j*2+o*3+p)%10])}}
-    bx(kz,-1,214,b*.8,40,22,i%2?'#8fa3ab':'#c2a27a')})}
+    else{for(let j=0;j<3;j++){bx(kz,0,10+j*20,b,d-6,18.6,A.arnyH(BEL,1.04));bx(kz,F-2,22+j*20,14,1.6,1.4,SOTET)}for(let j=0;j<4;j++){bx(kz,-1,72+j*35*K,b,d-4,1.8,BEL);for(let o=0;o<2;o++)for(let p=0;p<3;p++)bx(kz+(o-.5)*b*.48,0,73.8+j*35*K+p*6.5*K,b*.42,36,6*K,Q[(j*2+o*3+p)%10])}}
+    bx(kz,-1,214*K,b*.8,Math.min(40,d-6),22*K,i%2?'#8fa3ab':'#c2a27a')})}
   return true}
  case 'konyvespolc':{const T=m>250?245:m,n=Math.round(T/35),osz=w>90?2:1;if(m>T)bx(0,-1,T,w,d-3,m-T,S);bx(0,-F+.5,0,w,1,T,A.arnyH(S,.9));for(let i=0;i<=osz;i++)bx(L+1+(w-2)*i/osz,0,0,2,d,T,S);
   for(let i=0;i<=n;i++)bx(0,0,i===n?T-2:6+(T-8)*i/n,w-3,d-.6,2,S);for(let i=0;i<n;i++)for(let o=0;o<osz;o++){const s=L+2+(w-2)*o/osz,e=L+(w-2)*(o+1)/osz,z=8+(T-8)*i/n;if((i+o)%4===3)bx((s+e)/2,0,z,(e-s)*.7,d-6,20,'#c2a27a');else konyvek(bx,s,e-((i+o)%3)*6,0,z,Math.min(19,d-6),(T-8)/n,i*3+o)}
   return true}
  case 'falipolc':if(c.nov){(c.polcok||[0]).forEach((z,i)=>{const Z=z0+z;bx(0,0,Z,w,d,2.6,S);const n=w>150?3:1;for(let j=0;j<n;j++){const u=n===1?(i?w*.28:-w*.28):-w*.38+w*.38*j+(i?14:0);if(i===(c.polcok.length-1)||n===1)noveny(h,it,bx,u,1,Z+2.6,n===1?24:20,d/2+1,j*3+i+1);else{bx(u,0,Z+2.6,34,d-5,7,'#efebe3');bx(u+1,0,Z+9.6,29,d-7,5,'#8b8984')}}if(n===1)konyvek(bx,i?-w*.42:w*.02,i?-w*.02:w*.42,0,Z+2.6,15,28,i*3+2)});return true}
   (c.polcok||[0]).forEach((z,i)=>{bx(0,0,z0+z,w,d,2.2,S);if(w>60){konyvek(bx,L+3,L+w*(.35+(i%3)*.12),-1,z0+z+2.2,14,30,i*3);bx(w*.36,0,z0+z+2.2,20,14,14,i%2?'#a3b19b':'#c2a27a')}else bx((i%2?1:-1)*4,0,z0+z+2.2,12,11,12+i*2,Q[(i*3+5)%10])});return true;
- case 'tarolofal':{const n=6,b=w/n,AL=86,ny=elo.tarolo,sor=5,hz=(m-AL-3)/sor;bx(0,-F+.6,0,w,1.2,m,A.arnyH(S,.92));bx(0,-2,0,w,d-6,7,so);
+ case 'tarolofal':{const n=Math.max(1,Math.round(w/38)),b=w/n,AL=86,ny=elo.tarolo,sor=Math.max(1,Math.round((m-AL)/35)),hz=(m-AL-3)/sor;bx(0,-F+.6,0,w,1.2,m,A.arnyH(S,.92));bx(0,-2,0,w,d-6,7,so);
   for(let i=0;i<=n;i++)bx(L+.9+(w-1.8)*i/n,0,7,1.8,d-2,m-7,S);bx(0,0,AL,w,d,3,S);bx(0,0,m-2,w,d-1,2,S);
   for(let i=0;i<n;i++){const s=L+b*i,k=s+b/2;if(ny){bx(s+(i%2?b-1:1),F+b/2-1,7.5,1.8,b-1,AL-8,FRONT);bx(k,0,8,b-2,d-3,1.8,BEL);bx(k,0,46,b-2,d-3,1.8,BEL);bx(k,0,10,b*.8,d-8,24,'#c2a27a');bx(k,0,48,b*.76,d-9,9,Q[(i*3)%10]);bx(k,0,57,b*.7,d-9,8,Q[(i*3+4)%10])}
    else{bx(k,F-1,7.5,b-.6,2,AL-8,FRONT);bx(s+(i%2?4:b-4),F+.7,AL-24,1.2,1.4,14,SOTET)}
    for(let j=0;j<sor;j++){const z=AL+3+j*hz,q=(i*2+j*3)%7;if(j)bx(k,0,z-2,b-2,d-2,2,S);
     if(q===1&&j<sor-1)noveny(h,it,bx,k,3,z,j?30:10,F-2,i*5+j+1);else if(q===2||q===5){bx(k,0,z,b*.78,d-7,15,'#ece7dd');bx(k,0,z+15.3,b*.72,d-8,8,q===5?'#6f6c68':'#d9d2c4')}else if(q===4){bx(k-7,0,z,12,d-8,20,'#4d4b49');bx(k+7,0,z,12,d-8,16,'#a98663')}else konyvek(bx,s+2,s+b*(q===0?.95:.75),0,z,20,hz-3,i*3+j)}}
   return true}
- case 'alacsony':{const n=3,b=(w-1)/n,ny=elo.alacs,T=m-3;bx(0,0,T,w,d,3,TOLGY);bx(0,-2,0,w-2,d-6,7,so);
+ case 'alacsony':{const n=Math.max(1,Math.round(w/40)),b=(w-1)/n,ny=elo.alacs,T=m-3;bx(0,0,T,w,d,3,TOLGY);bx(0,-2,0,w-2,d-6,7,so);
   if(!ny){bx(0,-1,7,w-1,d-3,T-7,S);for(let i=0;i<n;i++){bx(-w/2+.5+b*(i+.5),F-1,7.4,b-.6,2,T-8,A.arnyH(S,1.03));bx(-w/2+.5+b*(i+.5)+b*.4,F+.7,T-28,1.2,1.4,16,SOTET)}}
   else{bx(0,-F+.6,7,w-1,1.2,T-7,BEL);bx(0,-1,7,w-2,d-3,1.8,BEL);for(let i=0;i<=n;i++)bx(L+1+(w-2)*i/n,-1,7,1.8,d-3,T-7,BEL);
-   for(let i=0;i<n;i++){const k=L+.5+b*(i+.5),e=b-4;bx(i===2?k+b/2-1.2:k-b/2+1.2,F+b/2-1,7.5,1.8,b-1,T-8.4,S);
-    if(i<2){bx(k,-1,T-7,e,2.2,2.2,'#b9bec3');for(let j=0;j<6;j++){const l=74+(j*7+i*5)%16;bx(k-e/2+(j+.5)*e/6,-1,T-9-l,4,40,l,Q[(j*3+i*4)%10])}}
-    else for(let j=0;j<4;j++){const z=9+j*27;if(j)bx(k,-1,z-2,e+2,d-4,1.8,BEL);for(let p=0;p<3;p++)bx(k,-1,z+p*6.4,e*.86,36,6,Q[(j*2+p*3)%10])}}}
+   for(let i=0;i<n;i++){const k=L+.5+b*(i+.5),e=b-4;bx(i===n-1&&i?k+b/2-1.2:k-b/2+1.2,F+b/2-1,7.5,1.8,b-1,T-8.4,S);
+    if(i<2||n>3&&i<n-1){bx(k,-1,T-7,e,2.2,2.2,'#b9bec3');for(let j=0;j<6;j++){const l=Math.min(T-22,74+(j*7+i*5)%16);bx(k-e/2+(j+.5)*e/6,-1,T-9-l,4,40,l,Q[(j*3+i*4)%10])}}
+    else for(let j=0;9+j*27+20<T;j++){const z=9+j*27;if(j)bx(k,-1,z-2,e+2,d-4,1.8,BEL);for(let p=0;p<3;p++)bx(k,-1,z+p*6.4,e*.86,36,6,Q[(j*2+p*3)%10])}}}
   noveny(h,it,bx,w*.36,F-13,m,34,14,4);bx(-w*.12,0,m,24,18,3,'#efebe3');bx(-w*.12,0,m+3,20,15,3.4,'#77756f');bx(-w*.34,0,m,13,13,9,'#efeae1');return true}
  case 'parafa':bx(0,0,z0,w,d,m,S);bx(0,0,z0+m-1.2,w,d+.3,1.4,TOLGY);return true;
  case 'monitor':for(const e of [-1,1]){const u=e*w/4;bx(u,-2,z0,20,14,1.4,'#3a3c40');bx(u,-5,z0+1.4,4,3,16,'#3a3c40');bx(u,-1,z0+14,w/2-1,3,m-14,S);bx(u,.7,z0+15,w/2-3,.5,m-16,'#33485c')}return true;
@@ -129,13 +122,13 @@ function rajzol(h,it,c,q){const bx=q.bx,w=c.w,d=c.d,m=q.m,S=q.S,so=q.so,L=-w/2,F
   bx(0,2,43,50,48,7,A.arnyH(S,1.25));bx(0,-F+7,48,5,3,14,'#3c3f44');bx(0,-F+6,58,46,4,46,A.arnyH(S,1.15));bx(0,-F+4,104,5,3,6,'#3c3f44');bx(0,-F+6,108,28,5,14,S);for(const e of [-1,1]){bx(e*26,0,46,3,5,20,'#3c3f44');bx(e*26,3,66,7,26,3,S)}return true}
  case 'lampa':A.henger(h,it.x,it.y,z0,6,6,3,'#efe3cd',0);A.henger(h,it.x,it.y,z0+3,2.4,2.4,m-13,'#efe3cd',0);A.henger(h,it.x,it.y,z0+m-10,w/2,d/2,8,S,0);A.henger(h,it.x,it.y,z0+m-2,w*.36,d*.36,2,S,0);return true;
  case 'felsoszekr':{bx(0,-1,z0,w,d-2,m,S);const n=Math.max(1,Math.round(w/52));for(let i=0;i<n;i++)bx(L+w*(i+.5)/n,F-1,z0+.3,w/n-.5,2,m-.6,A.arnyH(S,1.03));return true}
- case 'csukott':if(elo.etk&&c.ny){asztalNyitva(h,S,so);return true}bx(0,0,m-3,w,d,3,S);for(const v of [-1,1])bx(0,v*(F-1),m-34,w-1,2,31,S);for(const u of [-1,1])bx(u*(w/2-6),0,0,4,d-8,m-3,so);return true;
+ case 'csukott':if(elo.etk&&c.ny){asztalNyitva(h,S,so,w);return true}bx(0,0,m-3,w,d,3,S);for(const v of [-1,1])bx(0,v*(F-1),m-34,w-1,2,31,S);for(const u of [-1,1])bx(u*(w/2-6),0,0,4,d-8,m-3,so);return true;
  case 'csukszek':if(elo.etk)return true;for(let i=0;i<4;i++){const v=-F+3+i*(d-6)/3;for(const u of [-1,1])bx(u*(w/2-3),v,0,3,2.4,m,so);bx(0,v,m-14,w-6,2.2,12,S);bx(0,v,30,w-6,2.8,34,S)}return true;
  case 'szarito':{const f='#b9bec3';for(const u of [-1,1])for(const v of [-1,1])bx(u*w*.24,v*(F-3),0,2.2,2.2,m-2,f);for(const v of [-1,1]){bx(0,v*(F-1),m-2,w,2,2,S);bx(0,v*(F-3),12,w*.48,2,2,f)}for(const u of [-1,-.45,.45,1])bx(u*(w/2-1),0,m-2,2,d,2,S);for(let i=1;i<8;i++)bx(0,-F+d*i/8,m-1.2,w-3,.8,.8,f);
-  [[1,-34,40,52],[1,24,44,38],[3,-20,34,60],[3,34,30,46],[5,-36,36,44],[5,14,46,56],[7,-10,50,40]].forEach((r,i)=>bx(r[1],-F+d*r[0]/8,m-1-r[3],r[2],1.6,r[3]+1.4,['#f2f0ea','#7690a3','#dcb9ae','#43484d','#f0dc9c','#a3b19b','#ffffff'][i]));return true}}
+  [[1,-34,40,52],[1,24,44,38],[3,-20,34,60],[3,34,30,46],[5,-36,36,44],[5,14,46,56],[7,-10,50,40]].forEach((r,i)=>bx(r[1]*w/122,-F+d*r[0]/8,m-1-r[3],r[2]*w/122,1.6,r[3]+1.4,['#f2f0ea','#7690a3','#dcb9ae','#43484d','#f0dc9c','#a3b19b','#ffffff'][i]));return true}}
  return false}
-function asztalNyitva(h,S,so){// kinyitva: x 205–280, y 140–250; négy szék a két hosszú oldalon
- const b=(x0,x1,y0,y1,z,m,s)=>A.doboz(h,(x0+x1)/2,(y0+y1)/2,z,x1-x0,y1-y0,m,s,0);b(205,280,140,250,72,3,S);for(const x of [214,267])for(const y of [172,214])b(x,x+4,y,y+4,0,72,so);
- for(const x of [180,305])for(const y of [167.5,222.5]){const bal=x<240,x0=x-21,x1=x+21;for(const i of [x0,x1-3])for(const j of [y-20,y+17])b(i,i+3,j,j+3,0,44,so);b(x0,x1,y-20,y+20,44,3,S);bal?b(x0,x0+3,y-20,y+20,47,38,S):b(x1-3,x1,y-20,y+20,47,38,S)}}
+function asztalNyitva(h,S,so,w){const X0=242.5-w/2,X1=242.5+w/2;// kinyitva: x 205–280, y 140–250; négy szék a két hosszú oldalon
+ const b=(x0,x1,y0,y1,z,m,s)=>A.doboz(h,(x0+x1)/2,(y0+y1)/2,z,x1-x0,y1-y0,m,s,0);b(X0,X1,140,250,72,3,S);for(const x of [X0+9,X1-13])for(const y of [172,214])b(x,x+4,y,y+4,0,72,so);
+ for(const x of [X0-25,X1+25])for(const y of [167.5,222.5]){const bal=x<240,x0=x-21,x1=x+21;for(const i of [x0,x1-3])for(const j of [y-20,y+17])b(i,i+3,j,j+3,0,44,so);b(x0,x1,y-20,y+20,44,3,S);bal?b(x0,x0+3,y-20,y+20,47,38,S):b(x1-3,x1,y-20,y+20,47,38,S)}}
 const CSS='#v3b .vlista{display:grid;gap:6px;margin:8px 0}#v3b .vlista button{display:block;width:100%;height:auto;min-height:56px;text-align:left;white-space:normal;padding:8px 12px;margin:0;line-height:1.3}#v3b .vlista b,#v3b .vlista span{display:block}#v3b .vlista span{font-size:14px;opacity:.85}#v3b .vlista button.on{background:var(--dim);color:var(--bg);border-color:var(--dim)}#v3b .vjr{list-style:none;padding:0;margin:8px 0 12px}#v3b .vjr li{margin:3px 0}';
 return {VALT,SZOBA,elo,mod,valaszto,kattint,rajzol,CSS,valaszd,sorok}};
