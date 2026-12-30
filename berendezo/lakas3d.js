@@ -1,0 +1,442 @@
+/* Lakásberendező – bejárható 3D nézet, burkolat-, szekrény- és LED-tervező.
+   A berendezo.html tölti be; onnan a window.BER adja a helyiségeket, a bútorokat és a mentést.
+   Saját, kicsi WebGL-rajzoló (nincs külső könyvtár). Koordináták: x, y = alaprajz cm; z = magasság cm.
+   Szándékosan ES2017: a böngésző nélküli próba (_ai/proba3d.py) régi motoron fut, ezért nincs benne ?. és {...}. */
+(function(){
+'use strict';
+const B=window.BER,$=id=>document.getElementById(id),esc=B.esc,H=262;
+const mix=(...a)=>Object.assign({},...a);
+
+/* ---------- Helyiségek, nyílások ---------- */
+const NEV=['Nappali','Háló','Közlekedő','Kis szoba','Előszoba','Folyosó','Fürdő','WC','Konyha'];
+const src=B.rooms.filter(r=>!r.fixed).map(r=>r.p);
+const ROOMS=src.map((p,i)=>({n:NEV[i],i,zf:i===6||i===7?6.5:0,g:i===5?4:i,p:i===2?[[300,359],[517,359],[517,456],[300,487]]:p}));
+// magasság: a bejárati, a fürdő- és a WC-ajtó mért, a többi 200 feltevés
+const NYIL=[['Konyhabejárat',200],['Folyosó – közlekedő',200],['Nappaliajtó',200],['Nappali – háló',200],['Háló – közlekedő',200],['Kis szoba ajtaja',200],['Fürdőajtó',198],['WC-ajtó',196],['Bejárati ajtó',210]]
+ .map((a,i)=>({n:a[0],h:a[1]+(i===6||i===7?6.5:0),i,zf:i===6||i===7?6.5:0,p:B.openings[i]}));
+const LAPOK=[8,2,3,4,5,6,7];// B.doors sorrendje -> nyílás
+const ABL=[[89,154,1,.6],[89,154,1,.6],[87,157,0],[90,156,0]].map((a,i)=>({z0:a[0],z1:a[0]+a[1],ket:a[2],r:B.wins[i]}));
+const SZEKR=[741,0,56,170];
+const inR=(x,y,r)=>x>=r[0]&&x<=r[0]+r[2]&&y>=r[1]&&y<=r[1]+r[3];
+const roomAt=(x,y)=>ROOMS.findIndex(r=>B.inPoly(x,y,r.p));
+const walkable=(x,y)=>roomAt(x,y)>=0||NYIL.some(o=>o.i!==8&&B.inPoly(x,y,o.p));
+const szabadFal=(x,y)=>{for(let a=0;a<8;a++)if(!walkable(x+16*Math.cos(a*Math.PI/4),y+16*Math.sin(a*Math.PI/4)))return false;return true};
+const butorban=(x,y)=>{const ak=(p,q)=>KON.akad(p,q)||ELO.akad(p,q);if(ak(x,y))return true;for(let a=0;a<8;a++)if(ak(x+14*Math.cos(a*Math.PI/4),y+14*Math.sin(a*Math.PI/4)))return true;return false};
+const szabad=(x,y)=>szabadFal(x,y)&&(!butorban(x,y)||butorban(kam.x,kam.y));// ha már bútorban áll, kiengedjük
+
+/* ---------- Mostani burkolatok (a 2026-12-29-i fotók alapján) ---------- */
+const sz=c=>({t:'szin',c}),lap=(c,w,h,m,g,f,e)=>({t:'lap',c,w,h,m:m||'sima',g:g||'#9a9184',f:f===undefined?2:f,e:e?1:0});
+const MOZ={t:'lap',c:'#d5d8d3',w:2.5,h:2.5,m:'vegyes',g:'#b9bab4',f:2,e:0};
+const FEHM=lap('#ebe9e6',60,60,'marvany','#8d8a86',2),GRAN=lap('#8f8c8b',30,30,'granit','#5f5b59',1);
+const MEZO={0:0,1:[[78,412,136,240]],4:[[562,18,161,187]],5:[[562,205,49,264]],6:[[655,243,56,126]]};
+const CSIK={0:{r:[60,60,410,222],v:1.6},1:{par:[[63,412,15,240],[214,412,15,240]]},2:{r:[326,385,174,60],v:1.2},3:{r:[335,515,150,150],v:1.2}};
+const PMEZO={0:[70,55,390,232],1:[50,410,192,240],3:[340,525,137,137]};
+const DEF={
+ 'padlo-0':lap('#cdc5bb',60,60,'beton','#857b70',2),'csik-0':sz('#5c5044'),'plafon-0':sz('#f1f0ee'),'pmezo-0':sz('#dcdcae'),
+ 'padlo-1':lap('#c0b5a5',45,45,'beton','#8f8475',2),'mezo-1':lap('#eceaea',45,40,'marvany','#8b8784',2),'csik-1':lap('#dda377',15,40,'marvany','#a8764f',1),'plafon-1':sz('#eceaf1'),'pmezo-1':sz('#d3a2cf'),
+ 'padlo-2':FEHM,'csik-2':sz('#a08648'),'padlo-3':FEHM,'csik-3':sz('#a08648'),'plafon-3':sz('#efefef'),'pmezo-3':sz('#aeaeb1'),
+ 'padlo-4':FEHM,'mezo-4':GRAN,'padlo-5':FEHM,'mezo-5':GRAN,'padlo-6':FEHM,'mezo-6':lap('#22222a',42,42,'sima','#8a8a8a',2),
+ 'padlo-7':lap('#d9ccaa',40,40,'sima','#a99c7c',2),'padlo-8':lap('#d6cec2',60,60,'beton','#a79d8f',2),
+ 'fal-0':sz('#e0e2c9'),'fal-1':sz('#ddb7dc'),'fal-2':sz('#e4e5d0'),'fal-2-2':lap('#c0ab92',60,90,'sima','#a8937b',1),
+ 'fal-3':sz('#a8abb4'),'fal-3-0':lap('#c9b190',60,90,'sima','#a8937b',1),
+ 'fal-4':sz('#ece7e0'),'fal-4-0':lap('#e4d8b8',40,30,'sima','#c0a55c',6),'fal-4-1':lap('#e2dcd3',60,60,'marvany','#a59d92',2),'fal-4-2':lap('#cfc5bb',114,90,'marvany','#a59d92',2),
+ 'fal-5':mix(sz('#ece8e6'),{ah:110}),'fal-5-also':lap('#e2dfcf',40,110,'beton','#cfcab4',2),'fal-4-3':mix(sz('#ece8e6'),{ah:110}),'fal-4-3-also':lap('#e2dfcf',40,110,'beton','#cfcab4',2),
+ 'fal-6':lap('#e9e8e6',60,40,'sima','#4f443b',5),'fal-6-3':lap('#a42338',20,40,'sima','#e6d9d9',2),
+ 'fal-7':lap('#d9d5ca',20,30,'sima','#b3ad9f',2),'fal-7-1':sz('#e8d2a2'),
+ 'fal-8-0':lap('#e6e2dc',60,30,'sima','#c2bbb0',2),'fal-8-1':lap('#99938f',60,40,'granit','#847e7a',1),'fal-8-2':MOZ,'fal-8-3':mix(sz('#eeeef0'),{ah:125}),'fal-8-3-also':MOZ,
+ 'plafon':sz('#f0efec'),'tok':sz('#ded2b9'),'ablak':sz('#f3f3f1'),'kuszob':sz('#a99a80'),
+ 'ajto-0':sz('#54151d'),'ajto-1':sz('#d5e0d8'),'ajto':sz('#e5dbc8')};
+const parentKeys=k=>{const o=[k],m=k.match(/^(fal-\d)-\d(-also)?$/);if(m)o.push(m[1]+(m[2]||''));if(/^plafon-/.test(k))o.push('plafon');if(/^ajto-/.test(k))o.push('ajto');return o};
+const alap=k=>{const kd=KON.alap(k)||ELO.alap(k);if(kd)return kd;for(const q of parentKeys(k))if(DEF[q])return DEF[q];return /also$/.test(k)?lap('#e8e4dc',20,20):sz('#e9e6df')};
+const plan=()=>B.S.plan,docId=k=>plan()+'__'+k;
+const stilus=k=>{const d=B.S.feluletek.get(docId(k));return d&&d.def?d.def:alap(k)};
+
+/* ---------- Mentés, visszavonás ---------- */
+const undo=[];
+function ment(col,id,val){const regi=B.S[col].get(id)||null;undo.push([[col,id,regi]]);if(undo.length>60)undo.shift();if(val)B.put(col,id,val);else B.del(col,id);piszkos()}
+function mentTobb(l){undo.push(l.map(a=>[a[0],a[1],B.S[a[0]].get(a[1])||null]));l.forEach(a=>a[2]?B.put(a[0],a[1],a[2]):B.del(a[0],a[1]));piszkos()}
+function vissza(){const l=undo.pop();if(!l)return;l.forEach(a=>a[2]?B.put(a[0],a[1],a[2]):B.del(a[0],a[1]));piszkos()}
+
+/* ---------- Minták rajzolása ---------- */
+function rnd(s){let a=s|0;return()=>{a=(a*1664525+1013904223)|0;return((a>>>8)&0xffff)/65536}}
+const hex=c=>/^#[0-9a-f]{6}$/i.test(c||'')?[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)):[220,216,208];
+const arny=(c,k)=>'rgb('+hex(c).map(v=>Math.max(0,Math.min(255,Math.round(v*k)))).join(',')+')';
+const vilagos=c=>{const h=hex(c);return h[0]*.3+h[1]*.6+h[2]*.1>110};
+const kepek=new Map();// mintaId -> Image
+function kepe(id){const m=B.S.mintak.get(id);if(!m||!/^data:image\/(jpeg|png|webp);base64,/.test(m.img||''))return null;let e=kepek.get(id);if(!e||e.forras!==m.img){e={forras:m.img,im:new Image(),kesz:false};e.im.onload=()=>{e.kesz=true;texek.clear();piszkos()};e.im.src=m.img;kepek.set(id,e)}return e.kesz?e.im:null}
+const N=512;
+function blokk(d){// hány lap fér a mintába, és ez hány cm
+ if(d.t==='szin')return [1,1,100,100];
+ if(d.t==='fa'){const w=d.w||15;return [1,4,(d.h||120),w*4]}
+ const w=Math.max(1,d.w||30),h=Math.max(1,d.h||30),cel=w<8?16:w<35?4:2;let nx=cel,ny=Math.max(1,Math.round(cel*w/h));if(d.e&&ny%2)ny++;ny=Math.min(ny,32);return [nx,ny,nx*w,ny*h]}
+function festCsempe(g,d,x,y,w,h,r){const m=d.m||'sima',k=vilagos(d.c);
+ g.fillStyle=arny(d.c,m==='vegyes'?.86+r()*.22:.985+r()*.03);g.fillRect(x,y,w+1,h+1);
+ g.save();g.beginPath();g.rect(x,y,w,h);g.clip();
+ if(m==='marvany')for(let i=0;i<5;i++){g.strokeStyle=k?'rgba(95,90,92,'+(.06+r()*.2)+')':'rgba(255,255,255,'+(.08+r()*.22)+')';g.lineWidth=.6+r()*w*.012;let px=x+r()*w,py=y-5;g.beginPath();g.moveTo(px,py);while(py<y+h){px+=(r()-.35)*w*.16;py+=h*(.05+r()*.1);g.lineTo(px,py)}g.stroke()}
+ if(m==='beton')for(let i=0;i<26;i++){const cx=x+r()*w,cy=y+r()*h,s=w*(.08+r()*.25),q=g.createRadialGradient(cx,cy,0,cx,cy,s),t=r()<.5?'0,0,0':'255,255,255',a=.03+r()*.05;q.addColorStop(0,'rgba('+t+','+a+')');q.addColorStop(1,'rgba('+t+',0)');g.fillStyle=q;g.fillRect(cx-s,cy-s,2*s,2*s)}
+ if(m==='granit')for(let i=0,n=Math.min(2600,w*h/7);i<n;i++){g.fillStyle=arny(d.c,.6+r()*.75);const s=1+r()*2.4;g.fillRect(x+r()*w,y+r()*h,s,s)}
+ g.restore()}
+function festMinta(d){const c=document.createElement('canvas');c.width=c.height=N;const g=c.getContext('2d'),b=blokk(d),r=rnd(7+Math.round((d.w||1)*13+(d.h||1)*7)),W=N/b[0],Hh=N/b[1];
+ if(d.t==='szin'){g.fillStyle=arny(d.c,1);g.fillRect(0,0,N,N);return c}
+ if(d.t==='fa'){for(let j=0;j<4;j++){const y=j*N/4,to=r()*N;g.fillStyle=arny(d.c,.9+r()*.18);g.fillRect(0,y,N,N/4);for(let i=0;i<34;i++){g.strokeStyle='rgba(50,28,10,'+(.03+r()*.1)+')';g.lineWidth=.5+r()*1.5;let yy=y+r()*N/4;g.beginPath();g.moveTo(0,yy);for(let x=0;x<=N;x+=64)g.lineTo(x,yy+Math.sin(x/N*Math.PI*2)*2.5*r());g.stroke()}
+   g.fillStyle='rgba(30,18,8,.45)';g.fillRect(0,y,N,1.4);g.fillRect(to,y,1.4,N/4)}return c}
+ const im=d.t==='kep'?kepe(d.kep):null;
+ for(let j=0;j<b[1];j++)for(let i=-1;i<b[0];i++){const x=i*W+(d.e&&j%2?W/2:0),y=j*Hh;if(x>=N)continue;
+  if(d.t==='kep'){if(im)g.drawImage(im,x,y,W+1,Hh+1);else{g.fillStyle='#d9d5cd';g.fillRect(x,y,W+1,Hh+1)}}else{const q=(d.e&&j%2&&i===-1)||(d.e&&j%2&&i===b[0]-1)?rnd(900+j):r;festCsempe(g,d,x,y,W,Hh,q)}}
+ const f=(d.f||0)/10;if(f>0){g.fillStyle=arny(d.g||'#9a9184',1);const fx=Math.max(.8,f/b[2]*N),fy=Math.max(.8,f/b[3]*N);
+  for(let j=0;j<b[1];j++){g.fillRect(0,j*Hh-fy/2,N,fy);if(j===0)g.fillRect(0,N-fy/2,N,fy);for(let i=0;i<=b[0];i++)g.fillRect(i*W+(d.e&&j%2?W/2:0)-fx/2,j*Hh,fx,Hh)}}
+ return c}
+
+/* ---------- Hálók ---------- */
+let halok=[],cur=null;
+function halo(kulcs,cimke,szoba,def,o){cur=mix({kulcs,cimke,szoba,def:def||stilus(kulcs),pos:[],nor:[],uv:[],alb:[],idx:[],hely:0},o||{});cur.b=blokk(cur.def);halok.push(cur);return cur}
+const V=(h,p,n,u,v,a)=>{h.pos.push(p[0],p[2],p[1]);h.nor.push(n[0],n[2],n[1]);h.uv.push(u/h.b[2],v/h.b[3]);const c=a||[1,1,1];h.alb.push(c[0],c[1],c[2]);return h.pos.length/3-1};
+function haromszog(h,a,b,c){// a normál felől nézve óramutatóval ellentétes legyen
+ const P=h.pos,g=(i,k)=>P[i*3+k],u=[0,1,2].map(k=>g(b,k)-g(a,k)),w=[0,1,2].map(k=>g(c,k)-g(a,k)),n=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]],m=h.nor;
+ if(n[0]*m[a*3]+n[1]*m[a*3+1]+n[2]*m[a*3+2]>=0)h.idx.push(a,b,c);else h.idx.push(a,c,b)}
+// téglalap: O sarok, U és Vv egységirány, hosszak, n normál, uv-kezdet, rácsköz
+function lapos(h,O,U,Vv,lu,lv,n,u0,v0,a,racs,vj){if(lu<=.01||lv<=.01)return;const r=racs||25,nu=Math.max(1,Math.ceil(lu/r)),nv=Math.max(1,Math.ceil(lv/r)),t=[];vj=vj||1;
+ for(let j=0;j<=nv;j++)for(let i=0;i<=nu;i++){const s=lu*i/nu,q=lv*j/nv;t.push(V(h,[O[0]+U[0]*s+Vv[0]*q,O[1]+U[1]*s+Vv[1]*q,O[2]+U[2]*s+Vv[2]*q],n,u0+s,v0+vj*q,a))}
+ for(let j=0;j<nv;j++)for(let i=0;i<nu;i++){const k=j*(nu+1)+i;haromszog(h,t[k],t[k+1],t[k+nu+2]);haromszog(h,t[k],t[k+nu+2],t[k+nu+1])}}
+function vag(p,x0,y0,x1,y1){const f=[[q=>q[0]-x0,0,x0],[q=>x1-q[0],0,x1],[q=>q[1]-y0,1,y0],[q=>y1-q[1],1,y1]];
+ for(const s of f){const o=[];for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length],da=s[0](a),db=s[0](b);if(da>=0)o.push(a);if(da*db<0){const t=da/(da-db);o.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t])}}p=o;if(p.length<3)return []}return p}
+function sokszog(h,p,z,fel,u0,v0){const xs=p.map(q=>q[0]),ys=p.map(q=>q[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),n=[0,0,fel?1:-1],r=25;
+ for(let y=y0;y<y1-.01;y+=r)for(let x=x0;x<x1-.01;x+=r){const c=vag(p,x,y,Math.min(x+r,x1),Math.min(y+r,y1));if(c.length<3)continue;const t=c.map(q=>V(h,[q[0],q[1],z],n,q[0]-u0,q[1]-v0));for(let i=1;i<t.length-1;i++)haromszog(h,t[0],t[i],t[i+1])}}
+// doboz (forgatható a függőleges tengely körül): kozep, méret, szög
+function doboz(h,cx,cy,z0,w,d,mag,szin,szog,racs){const a=(szog||0)*Math.PI/180,X=[Math.cos(a),Math.sin(a),0],Y=[-Math.sin(a),Math.cos(a),0],Z=[0,0,1],c=szin?hex(szin).map(v=>v/255):null,g=racs||60;
+ const p=(u,v,z)=>[cx+X[0]*u+Y[0]*v,cy+X[1]*u+Y[1]*v,z],ne=q=>q.map(v=>-v);
+ lapos(h,p(-w/2,-d/2,z0+mag),X,Y,w,d,Z,0,0,c,g);lapos(h,p(-w/2,-d/2,z0),X,Y,w,d,ne(Z),0,0,c,g);
+ lapos(h,p(-w/2,d/2,z0),X,Z,w,mag,Y,0,0,c,g,-1);lapos(h,p(w/2,-d/2,z0),ne(X),Z,w,mag,ne(Y),0,0,c,g,-1);
+ lapos(h,p(w/2,d/2,z0),ne(Y),Z,d,mag,X,0,0,c,g,-1);lapos(h,p(-w/2,-d/2,z0),Y,Z,d,mag,ne(X),0,0,c,g,-1)}
+function henger(h,cx,cy,z0,rx,ry,mag,szin,szog){const c=hex(szin).map(v=>v/255),a=(szog||0)*Math.PI/180,n=20,P=t=>{const u=rx*Math.cos(t),v=ry*Math.sin(t);return [cx+u*Math.cos(a)-v*Math.sin(a),cy+u*Math.sin(a)+v*Math.cos(a)]};
+ for(let i=0;i<n;i++){const t0=i/n*2*Math.PI,t1=(i+1)/n*2*Math.PI,p=P(t0),q=P(t1),n0=[(p[0]-cx)/rx,(p[1]-cy)/rx,0],n1=[(q[0]-cx)/rx,(q[1]-cy)/rx,0];
+  const A=V(h,[p[0],p[1],z0],n0,0,0,c),D=V(h,[q[0],q[1],z0],n1,0,0,c),E=V(h,[q[0],q[1],z0+mag],n1,0,0,c),G=V(h,[p[0],p[1],z0+mag],n0,0,0,c);haromszog(h,A,D,E);haromszog(h,A,E,G);
+  const K=V(h,[cx,cy,z0+mag],[0,0,1],0,0,c),L=V(h,[p[0],p[1],z0+mag],[0,0,1],0,0,c),M=V(h,[q[0],q[1],z0+mag],[0,0,1],0,0,c);haromszog(h,K,L,M)}}
+
+/* ---------- Falak: a nyílások mintavétellel ---------- */
+const mods=()=>(B.S.plans.get(plan())||{}).mods||[];
+function lyuk(x,y,sajat){// mi van a fal síkja mögött 1 cm-rel
+ const ms=mods();if(ms.some(m=>m.t==='falaz'&&inR(x,y,m.r)))return null;
+ if(ms.some(m=>m.t==='bont'&&inR(x,y,m.r)))return [0,H,'bont'];
+ if(inR(x,y,SZEKR))return [0,H,'szekr'];
+ const r=roomAt(x,y);if(r>=0&&r!==sajat)return [0,H,'nyitott'];
+ for(const o of NYIL)if(B.inPoly(x,y,o.p))return [0,o.h,'ajto',o];
+ for(let i=0;i<4;i++)if(inR(x,y,ABL[i].r))return [ABL[i].z0,ABL[i].z1,'ablak',i];
+ return null}
+function falak(r){r.p.forEach((a,e)=>{const b=r.p[(e+1)%r.p.length],L=Math.hypot(b[0]-a[0],b[1]-a[1]),U=[(b[0]-a[0])/L,(b[1]-a[1])/L,0],be=[-U[1],U[0],0],Z=[0,0,1];
+  const k='fal-'+r.i+'-'+e,def=stilus(k),nev=r.n+', '+oldal(r,U),ah=Math.min(H,def.ah||0);
+  const fo=halo(k,nev,r.i,def,{fal:1}),al=ah?halo(k+'-also',nev+' – alsó sáv',r.i,null,{fal:1,also:1}):null;
+  const resz=(s0,s1,z0,z1)=>{if(ah>z0&&al)lapos(al,[a[0]+U[0]*s0,a[1]+U[1]*s0,z0],U,Z,s1-s0,Math.min(z1,ah)-z0,be,s0,-z0,null,25,-1);const q=Math.max(z0,ah);if(z1>q)lapos(fo,[a[0]+U[0]*s0,a[1]+U[1]*s0,q],U,Z,s1-s0,z1-q,be,s0,-(q-ah),null,25,-1)};
+  const jel=l=>l?l[2]+(l[3]&&l[3].n||l[3]||'')+l[0]+l[1]:'',at=s=>lyuk(a[0]+U[0]*s-be[0],a[1]+U[1]*s-be[1],r.i);
+  let s0=0,l=at(.25);for(let s=.75;;s+=.5){const v=s>=L,m=v?null:at(s);if(!v&&jel(m)===jel(l))continue;const s1=v?L:s-.25;
+   if(!l)resz(s0,s1,r.zf,H);else{if(l[0]>0)resz(s0,s1,r.zf,l[0]);if(l[1]<H)resz(s0,s1,l[1],H);if(l[2]==='ajto')keret(r,a,U,be,s0,s1,l[1])}
+   if(v)break;s0=s1;l=m}})}
+const oldal=(r,U)=>Math.abs(U[0])>.9?(U[0]>0?'bejárat felőli fal':'konyha felőli fal'):(U[1]>0?'jobb oldali fal':'ablak felőli fal');
+const oldalNev={ // közérthetőbb nevek a gyakori falakra
+ 'fal-0-0':'Nappali, hosszú teli fal','fal-0-1':'Nappali, az előszoba felőli fal','fal-0-2':'Nappali, a háló felőli fal','fal-0-3':'Nappali, ablakos fal',
+ 'fal-1-0':'Háló, a nappali felőli fal','fal-1-1':'Háló, a kis szoba felőli fal','fal-1-2':'Háló, a nappalival szembeni fal','fal-1-3':'Háló, ablakos fal',
+ 'fal-2-0':'Közlekedő, a nappali felőli fal','fal-2-1':'Közlekedő, a folyosó felőli fal','fal-2-2':'Közlekedő, gipszkarton fal','fal-2-3':'Közlekedő, a háló felőli fal',
+ 'fal-3-0':'Kis szoba, gipszkarton fal','fal-3-1':'Kis szoba, a konyha felőli fal','fal-3-2':'Kis szoba, ablakos fal','fal-3-3':'Kis szoba, a háló felőli fal',
+ 'fal-4-0':'Előszoba, bejárati fal','fal-4-1':'Előszoba, a szekrény melletti fal','fal-4-2':'Előszoba, a fürdő fala','fal-4-3':'Előszoba, a nappali felőli fal',
+ 'fal-5-1':'Folyosó, a fürdő és WC felőli fal','fal-5-2':'Folyosó, a konyha felőli fal','fal-5-3':'Folyosó, a kis szoba felőli fal',
+ 'fal-6-0':'Fürdő, az előszoba felőli fal','fal-6-1':'Fürdő, a kád mögötti fal','fal-6-2':'Fürdő, a mosdó fala','fal-6-3':'Fürdő, az ajtó fala',
+ 'fal-7-0':'WC, bal fal','fal-7-1':'WC, hátsó fal','fal-7-2':'WC, jobb fal','fal-7-3':'WC, az ajtó fala',
+ 'fal-8-0':'Konyha, bejárati fal','fal-8-1':'Konyha, a pult fala','fal-8-2':'Konyha, ablakos fal','fal-8-3':'Konyha, a kis szoba felőli fal'};
+const cimke=h=>(oldalNev[h.kulcs.replace('-also','')]?oldalNev[h.kulcs.replace('-also','')]+(h.also?' – alsó sáv':''):h.cimke);
+let tokH=null;
+function keret(r,a,U,be,s0,s1,h){const sz=Math.atan2(U[1],U[0])*180/Math.PI,p=s=>[a[0]+U[0]*s+be[0]*.8,a[1]+U[1]*s+be[1]*.8],t=(s,z,w,m)=>{const q=p(s);tokH.szobak.push([tokH.pos.length/3,r.i]);doboz(tokH,q[0],q[1],z,w,1.6,m,null,sz)};
+ t(s0-3,r.zf,6,h-r.zf+6);t(s1+3,r.zf,6,h-r.zf+6);t((s0+s1)/2,h,s1-s0,6)}
+function nyilasok(){const ku=halo('kuszob','Küszöbök',4,null,{szobak:[]});
+ const el=(p,z0,z1,h,r)=>p.forEach((a,e)=>{const b=p[(e+1)%p.length],L=Math.hypot(b[0]-a[0],b[1]-a[1]),U=[(b[0]-a[0])/L,(b[1]-a[1])/L,0],ki=[U[1],-U[0],0],m=[(a[0]+b[0])/2+ki[0]*1.5,(a[1]+b[1])/2+ki[1]*1.5],q=roomAt(m[0],m[1]);
+  if(q<0){h.szobak.push([h.pos.length/3,r]);lapos(h,[a[0],a[1],z0],U,[0,0,1],L,z1-z0,[-ki[0],-ki[1],0],0,0,null,40,-1)}
+  else if(ROOMS[q].zf<z0){ku.szobak.push([ku.pos.length/3,q]);lapos(ku,[a[0],a[1],ROOMS[q].zf],U,[0,0,1],L,z0-ROOMS[q].zf,ki,0,0)}});
+ const falazott=o=>{const c=[0,1].map(k=>o.p.reduce((s,q)=>s+q[k],0)/o.p.length);return mods().some(m=>m.t==='falaz'&&inR(c[0],c[1],m.r))};
+ for(const o of NYIL){if(falazott(o))continue;const c=[0,1].map(k=>o.p.reduce((s,q)=>s+q[k],0)/o.p.length);let r=[2,2,0,0,1,3,6,7,4][o.i];if(o.i===0)r=8;
+  ku.szobak.push([ku.pos.length/3,r]);sokszog(ku,o.p,o.zf+.05,true,c[0],c[1]);tokH.szobak.push([tokH.pos.length/3,r]);sokszog(tokH,o.p,o.h,false,0,0);el(o.p,o.zf,o.h,tokH,r)}
+ mods().filter(m=>m.t==='bont').forEach(m=>{const p=[[m.r[0],m.r[1]],[m.r[0]+m.r[2],m.r[1]],[m.r[0]+m.r[2],m.r[1]+m.r[3]],[m.r[0],m.r[1]+m.r[3]]];ku.szobak.push([ku.pos.length/3,8]);sokszog(ku,p,.05,true,0,0)})}
+function ablakok(){const h=halo('ablak','Ablakok, párkányok',0,null,{szobak:[]}),rs=[0,1,3,8];
+ ABL.forEach((w,i)=>{h.szobak.push([h.pos.length/3,rs[i]]);const r=w.r,p=[[r[0],r[1]],[r[0]+r[2],r[1]],[r[0]+r[2],r[1]+r[3]],[r[0],r[1]+r[3]]],fg=r[3]>r[2],L=fg?r[3]:r[2],mz=w.z1-w.z0;
+  sokszog(h,p,w.z0,true,0,0);sokszog(h,p,w.z1,false,0,0);
+  p.forEach((a,e)=>{const b=p[(e+1)%4],l=Math.hypot(b[0]-a[0],b[1]-a[1]);if(Math.abs(l-L)<.1)return;const U=[(b[0]-a[0])/l,(b[1]-a[1])/l,0];lapos(h,[a[0],a[1],w.z0],U,[0,0,1],l,mz,[-U[1],U[0],0],0,0)});
+  const k=(s,z,ls,lz)=>fg?doboz(h,r[0]+8,r[1]+s,z,6,ls,lz):doboz(h,r[0]+s,r[1]+r[3]-8,z,ls,6,lz);
+  k(L/2,w.z0,L,7);k(L/2,w.z1-7,L,7);k(3.5,w.z0,7,mz);k(L-3.5,w.z0,7,mz);if(w.ket)k(L*(1-w.ket*.38),w.z0,12,mz);
+  if(fg)doboz(h,r[0]+r[2]+3,r[1]+L/2,w.z0-3,10,L,3);else doboz(h,r[0]+L/2,r[1]-3,w.z0-3,L,10,3)})}
+const zart={0:1,5:1,6:1};// ajtólapok állapota ezen az eszközön; induláskor a bejárati, a fürdő- és a WC-ajtó csukva
+function ajtok(){B.doors.forEach((d,i)=>{const o=NYIL[LAPOK[i]];if(mods().some(m=>m.t==='falaz'&&inR(d[0][0],d[0][1],[m.r[0]-25,m.r[1]-25,m.r[2]+50,m.r[3]+50])))return;
+  const a=d[0],b=zart[i]?d[1]:d[2],L=Math.hypot(b[0]-a[0],b[1]-a[1]),sz=Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI,r=[4,0,1,1,2,5,5][i],z=o.zf?ROOMS[5].zf+1:1;
+  const h=halo('ajto-'+i,o.n+' – ajtólap',r,null,{ajto:i});doboz(h,(a[0]+b[0])/2,(a[1]+b[1])/2,z,L-1,4,o.h-z-1,null,sz);
+  const k=halo('','',r,sz0,{});const kx=a[0]+(b[0]-a[0])*.9,ky=a[1]+(b[1]-a[1])*.9;doboz(k,kx,ky,o.zf+100,12,9,2,'#b9a675',sz)})}
+const sz0=sz('#ffffff');
+/* A nyitható konyha (konyha3d.js) és előszoba (eloszoba3d.js): minden tervváltozatban ugyanazok */
+const API={B,PAL:()=>PAL,stilus:k=>stilus(k),mentTobb:l=>mentTobb(l),halo,doboz,lapos,sokszog,henger,sz,plan:()=>plan(),docId:k=>docId(k),ment:(a,b,c)=>ment(a,b,c),kerj:()=>kerj(),piszkos:()=>piszkos(),panel:e=>panel(e),esc,ajtoNyitva:()=>!zart[0],
+  rajzlap:(c,h)=>KON.rajzlap(c,h),
+  kamera:(x,y,yaw,p,sz)=>{kam.felul=false;kam.szem=sz||165;kam.x=x;kam.y=y;kam.yaw=yaw;kam.pitch=p;kerj()},valaszt:(k,n,mind)=>{egesz=!!mind;kivalasztott=k;kivCimke=n;kivH=null;ful='felulet';villan=.8;panel(true);kerj()}};
+const KON=window.KONYHA3D(API),ELO=window.ELOSZOBA3D(API),modul=h=>h.modul==='elo'?ELO:KON;
+// a beépített részek felülnézete és helyfoglalása a 2D-rajzhoz
+let fix2=null;
+function fix2d(){if(fix2)return fix2;const h=halok,c=cur;halok=[];KON.epit();ELO.epit();halok=h;cur=c;
+ return fix2={svg:'<g transform="translate(546.5 479)">'+KON.felulnezet()+'</g>'+ELO.felulnezet(),tomor:KON.tomor().concat(ELO.tomor())}}
+
+/* ---------- Radiátorok, csövek, mostani szaniterek ---------- */
+function fixek(){const F='#e3dccb',uj=r=>halo('','',r,sz0,{});
+ B.rads.forEach((q,i)=>{const h=uj([0,1,3,8][i]),fg=q[3]>q[2],L=fg?q[3]:q[2],n=Math.max(3,Math.round(L/7));for(let j=0;j<n;j++){const s=L*(j+.5)/n;fg?doboz(h,15,q[1]+s,14,20,L/n-1.6,58,F):doboz(h,q[0]+s,687,14,L/n-1.6,20,58,F)}});
+ B.pipes.forEach((q,i)=>{const h=uj([0,1,3,8][i]),fg=q[3]>q[2];for(const z of [16,66])fg?doboz(h,q[2]-2,q[1]+q[3]/2,z,2.4,q[3],2.4,F):doboz(h,q[0]+q[2]/2,702-q[3]+2,z,q[2],2.4,2.4,F)});
+ henger(uj(1),5,365,0,1.6,1.6,H,F);henger(uj(1),5,373,0,1.6,1.6,H,F);henger(uj(3),511,694,0,1.6,1.6,H,F);henger(uj(3),503,696,0,1.6,1.6,H,F);henger(uj(8),790,692,0,2.4,2.4,H,F);
+ const van=r=>[...B.S.items.values()].some(it=>it.plan===plan()&&roomAt(it.x,it.y)===r);
+ if(!van(6)){const h=uj(6),z=6.5;doboz(h,758,306,z,78,156,50,'#dcd8d4',0,40);doboz(h,758,306,z+50,78,156,6,'#f4f1ee',0,40);doboz(h,758,306,z+56,60,136,.4,'#d9d2cc',0,40);henger(h,693,361,z+68,27,22,14,'#f6f6f5');doboz(h,693,381,z+88,3,8,14,'#b9bcc0');
+  for(let j=0;j<16;j++)doboz(h,646,361,z+60+j*7+(j>4?5:0)+(j>10?5:0),3,40,2.4,'#f2f2f2');for(const y of [342,380])doboz(h,644.5,y,z+56,3,3,128,'#f2f2f2');doboz(h,795,306,z+80,1,120,100,'#c3cdd2')}
+ if(!van(7)){const h=uj(7),z=6.5;henger(h,712,430,z,11,10,30,'#f1f1f0');henger(h,714,430,z+28,24,18,10,'#f4f4f3');henger(h,714,430,z+38,24,18,2.5,'#7d6c7c');doboz(h,739,430,z+140,18,42,34,'#f4f4f3');doboz(h,746,430,z+40,4,4,100,'#f0f0f0')}}
+
+/* ---------- Bútorok ---------- */
+const MAG={box:80,bed:50,sofa:82,wardrobe:210,drawers:80,shelf:180,table:75,round:75,chair:85,appl:85,hob:85,sink:85,washer:85,shower:200,toilet:42,rug:1.2,ldesk:75};
+function butorok(){for(const [id,it] of B.S.items){if(it.plan!==plan())continue;const c=B.catOf(it),k=c.kind,r=Math.max(0,roomAt(it.x,it.y)),zf=ROOMS[r].zf;
+  const hu=/hűt/i.test(c.name)&&k==='appl'?185:/páraelsz/i.test(c.name)?30:0,m=c.h||hu||MAG[k]||80,S=/^#[0-9a-f]{6}$/i.test(c.color||'')?c.color:(B.COL[c.cat]||'#e6e1d6'),so=arnyH(S,.72),h=halo('','',r,sz0,{butor:id,cimke:c.name}),w=c.w,d=c.d,f=it.flip?-1:1,a=(it.r||0)*Math.PI/180;
+  const bx=(u,v,z,ww,dd,mm,s)=>doboz(h,it.x+u*f*Math.cos(a)-v*Math.sin(a),it.y+u*f*Math.sin(a)+v*Math.cos(a),zf+z,ww,dd,mm,s||S,it.r||0);
+  const lab=(ww,dd,mm,u,v)=>{for(const i of [-1,1])for(const j of [-1,1])bx((u||0)+i*(ww/2-4),(v||0)+j*(dd/2-4),0,4,4,mm,so)};
+  switch(k){
+  case 'bed':bx(0,0,8,w,d,22,so);bx(0,3,30,w-6,d-8,m-30,'#f3f0ea');bx(0,-d/2+3,8,w,6,m+40,S);bx(0,d*.16,m,w-2,d*.64,4,S);if(w>110){bx(-w/4,-d/2+32,m,w*.4,38,11,'#ffffff');bx(w/4,-d/2+32,m,w*.4,38,11,'#ffffff')}else bx(0,-d/2+32,m,w*.7,38,11,'#ffffff');break;
+  case 'sofa':{const kr=Math.min(18,w*.15),ht=Math.min(24,d*.28);bx(0,0,8,w,d,32);bx(0,-d/2+ht/2,40,w,ht,m-40);bx(-w/2+kr/2,ht/2,40,kr,d-ht,20);bx(w/2-kr/2,ht/2,40,kr,d-ht,20);const n=w>200?3:w>120?2:1,b=(w-2*kr)/n;for(let i=0;i<n;i++)bx(-w/2+kr+b*(i+.5),ht/2,40,b-2,d-ht-2,7,arnyH(S,1.06));break}
+  case 'wardrobe':{bx(0,0,0,w,d,m);const n=Math.max(1,Math.round(w/50));for(let i=0;i<n;i++){bx(-w/2+w*(i+.5)/n,d/2+.6,6,w/n-1,1.2,m-8,arnyH(S,1.05));bx(-w/2+w*(i+(i%2?.12:.88))/n,d/2+2,m*.45,1.5,2,18,'#7d7f82')}break}
+  case 'drawers':{bx(0,0,0,w,d,m);const n=Math.max(1,Math.round(m/25));for(let i=0;i<n;i++){bx(0,d/2+.6,3+(m-4)*i/n,w-2,1.2,(m-4)/n-1.2,arnyH(S,1.05));bx(0,d/2+2,3+(m-4)*(i+.75)/n,Math.min(16,w*.3),2,1.5,'#7d7f82')}break}
+  case 'shelf':{bx(-w/2+1,0,0,2,d,m);bx(w/2-1,0,0,2,d,m);const n=Math.max(1,Math.round(m/35));for(let i=0;i<=n;i++)bx(0,0,(m-2)*i/n,w-4,d,2);break}
+  case 'table':bx(0,0,m-3,w,d,3);lab(w,d,m-3);break;
+  case 'ldesk':{const aw=c.aw||40,ad=c.ad||60;bx(0,-d/2+ad/2,m-3,w,ad,3);bx(-w/2+aw/2,ad/2,m-3,aw,d-ad,3);for(const q of [[-w/2+4,-d/2+4],[w/2-4,-d/2+4],[w/2-4,-d/2+ad-4],[-w/2+4,d/2-4],[-w/2+aw-4,d/2-4]])bx(q[0],q[1],0,4,4,m-3,so);break}
+  case 'round':henger(h,it.x,it.y,zf+m-3,w/2,d/2,3,S,it.r);henger(h,it.x,it.y,zf,5,5,m-3,so);henger(h,it.x,it.y,zf,w*.25,d*.25,3,so);break;
+  case 'chair':lab(w,d,44);bx(0,0,44,w,d,4);bx(0,-d/2+2,48,w,4,Math.max(5,m-48));break;
+  case 'hob':bx(0,0,0,w,d,m);bx(0,0,m,w-2,d-4,1,'#23252a');for(const i of [-1,1])for(const j of [-1,1])bx(i*w/4,j*d/4,m+1,14,14,2,'#4b4e55');bx(0,d/2+.6,18,w-8,1.2,m*.5,'#2b2d31');break;
+  case 'sink':bx(0,0,0,w,d,m);bx(0,2,m,w*.7,d*.6,.6,'#aeb3b8');bx(0,-d/2+8,m,3,3,24,'#c4c8cc');bx(0,-d/2+15,m+22,3,16,2.5,'#c4c8cc');break;
+  case 'washer':case 'appl':bx(0,0,0,w,d,m);bx(0,d/2+.5,3,w-3,1,m-6,arnyH(S,1.05));if(k==='washer')bx(0,d/2+1.4,m*.32,w*.5,1,w*.5,'#3a3f47');else bx(w*.38,d/2+2,m*.55,2,2,Math.min(40,m*.3),'#7d7f82');break;
+  case 'shower':bx(0,0,0,w,d,6,'#f2f2f0');bx(0,-d/2+3,6,3,3,m-6,'#b9bcc0');bx(0,-d/2+14,m-4,20,20,1.5,'#b9bcc0');break;
+  case 'toilet':bx(0,-d/2+8,0,Math.min(w,38),16,m+38,'#f4f4f3');bx(0,6,0,w*.6,d*.6,m-10,'#f1f1f0');bx(0,8,m-10,w*.9,d*.72,10,'#f6f6f5');break;
+  default:bx(0,0,0,w,d,m)}}}
+const arnyH=(c,k)=>'#'+hex(c).map(v=>Math.max(0,Math.min(255,Math.round(v*k))).toString(16).padStart(2,'0')).join('');
+
+/* ---------- LED-ek és fények ---------- */
+const LTIP={korben:'Körbefutó szalag a plafonnál',szalag:'LED-szalag két pont között',spot:'Süllyesztett spot',panel:'Mennyezeti panel',fali:'Fali lámpa',fuggo:'Függőlámpa'};
+const LALAP={korben:{lm:800,k:3000,z:250,be:4},szalag:{lm:1000,k:3000},spot:{lm:500,k:3000},panel:{lm:2400,k:4000,m:40},fali:{lm:450,k:2700},fuggo:{lm:900,k:2700,le:60}};
+const ledek=()=>[...B.S.ledek.entries()].filter(e=>e[1].plan===plan()&&LTIP[e[1].t]);
+function kelvin(k){k=Math.max(1800,Math.min(7000,k||3000))/100;const c=v=>Math.max(0,Math.min(1,v/255));return [1,c(99.47*Math.log(k)-161.12),k<=19?0:c(138.52*Math.log(k-10)-305.04)].map((v,i)=>k>66?[.95,.97,1][i]:v)}
+const ledSzin=l=>/^#[0-9a-f]{6}$/i.test(l.szin||'')?hex(l.szin).map(v=>v/255):kelvin(l.k);
+function beljebb(p,d){const n=p.length,e=p.map((a,i)=>{const b=p[(i+1)%n],L=Math.hypot(b[0]-a[0],b[1]-a[1]),u=[(b[0]-a[0])/L,(b[1]-a[1])/L];return {a:[a[0]-u[1]*d,a[1]+u[0]*d],u}});
+ return e.map((f,i)=>{const g=e[(i+n-1)%n],det=g.u[0]*f.u[1]-g.u[1]*f.u[0];if(Math.abs(det)<1e-6)return f.a;const t=((f.a[0]-g.a[0])*f.u[1]-(f.a[1]-g.a[1])*f.u[0])/det;return [g.a[0]+g.u[0]*t,g.a[1]+g.u[1]*t]})}
+const sokszKer=p=>p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+Math.hypot(b[0]-a[0],b[1]-a[1])},0);
+const hossz=l=>l.t==='korben'?sokszKer(beljebb(ROOMS[l.szoba].p,l.be||4))/100:l.t==='szalag'?Math.hypot(l.x2-l.x,l.y2-l.y,l.z2-l.z)/100:0;
+const osszLm=l=>l.t==='korben'||l.t==='szalag'?l.lm*hossz(l):l.lm;
+function ledRajz(){for(const [id,l] of ledek()){const r=l.szoba,h=halo('','',r,sz0,{led:id,cimke:LTIP[l.t],feny:1}),c=arnyH('#ffffff',1),s=ledSzin(l),S='#'+s.map(v=>Math.round((.55+.45*v)*255).toString(16).padStart(2,'0')).join('');
+  const rud=(a,b)=>{const L=Math.hypot(b[0]-a[0],b[1]-a[1]),dz=Math.abs(b[2]-a[2]);if(dz>L)doboz(h,(a[0]+b[0])/2,(a[1]+b[1])/2,Math.min(a[2],b[2]),1.6,1.6,dz,S);else doboz(h,(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2-.6,L,1.6,1.2,S,Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI)};
+  if(l.t==='korben'){const p=beljebb(ROOMS[r].p,l.be||4);p.forEach((a,i)=>{const b=p[(i+1)%p.length];rud([a[0],a[1],l.z],[b[0],b[1],l.z])})}
+  else if(l.t==='szalag')rud([l.x,l.y,l.z],[l.x2,l.y2,l.z2]);
+  else if(l.t==='spot')henger(h,l.x,l.y,H-1,4.5,4.5,.9,S),doboz(h,l.x,l.y,H-1.2,8,8,.4,S);
+  else if(l.t==='panel')doboz(h,l.x,l.y,H-3,l.m||40,l.m||40,3,S);
+  else if(l.t==='fali')doboz(h,l.x,l.y,l.z-9,8,8,18,S);
+  else{const q=H-(l.le||60);doboz(h,l.x,l.y,q,.8,.8,l.le||60,'#333333');henger(h,l.x,l.y,q-14,13,13,14,S)}}}
+const LAMPA=[[265,171,205,900],[146,530,200,800],[410,415,235,500],[408,595,250,600],[655,110,250,600],[587,340,225,500],[700,300,235,600],[700,430,240,350],[672,590,250,900]];
+let mod='nappal',lux=[];
+function forrasok(){const f=ROOMS.map(()=>[]),F=ROOMS.map(()=>[0,0,0]),add=(r,p,irany,lm,c,m)=>{const g=ROOMS[r].g;f[g].push({p,irany,lm,c,m});for(let i=0;i<3;i++)F[g][i]+=lm*c[i]};
+ if(mod==='nappal')ABL.forEach((w,i)=>{const r=w.r,fg=r[3]>r[2],L=fg?r[3]:r[2],mz=w.z1-w.z0,lm=L*mz/1e4*1700;for(let a=0;a<3;a++)for(let b=0;b<2;b++){const s=L*(a+.5)/3,z=w.z0+mz*(b+.5)/2;add([0,1,3,8][i],fg?[-14,r[1]+s,z]:[r[0]+s,716,z],fg?[1,0,-.25]:[0,-1,-.25],lm/6,[.97,.99,1],1)}});
+ if(mod==='este')LAMPA.forEach((l,i)=>add(i,[l[0],l[1],l[2]],null,l[3],kelvin(2800),0));
+ for(const [,l] of ledek()){const c=ledSzin(l),r=l.szoba,vonal=(a,b)=>{const L=Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]),n=Math.max(1,Math.ceil(L/22));for(let i=0;i<n;i++){const t=(i+.5)/n;add(r,[0,1,2].map(k=>a[k]+(b[k]-a[k])*t),null,l.lm*L/100/n,c,0)}};
+  if(l.t==='korben'){const p=beljebb(ROOMS[r].p,Math.max(6,l.be||4));p.forEach((a,i)=>{const b=p[(i+1)%p.length];vonal([a[0],a[1],l.z],[b[0],b[1],l.z])})}
+  else if(l.t==='szalag')vonal([l.x,l.y,l.z],[l.x2,l.y2,l.z2]);
+  else if(l.t==='spot')add(r,[l.x,l.y,H-2],[0,0,-1],l.lm,c,5);else if(l.t==='panel')add(r,[l.x,l.y,H-4],[0,0,-1],l.lm,c,1);
+  else add(r,[l.x,l.y,l.t==='fali'?l.z:H-(l.le||60)-7],null,l.lm,c,0)}
+ // szórt fény: a szoba falairól visszaverődve, az ajtónyílásokon át a szomszédba is
+ const ossz=[[8,5],[2,5],[0,4],[0,1],[1,2],[2,3]].map(q=>[ROOMS[q[0]].g,ROOMS[q[1]].g,1.7]),A=ROOMS.map(r=>{const p=r.p;return (2*Math.abs(p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+a[0]*b[1]-a[1]*b[0]},0))/2+sokszKer(p)*H)/1e4});A[4]+=A[5];
+ let E=ROOMS.map(()=>[0,0,0]);for(let k=0;k<25;k++)E=E.map((e,r)=>[0,1,2].map(i=>{let sz=.6*F[r][i],nv=A[r]*.4;for(const o of ossz){const m=o[0]===r?o[1]:o[1]===r?o[0]:-1;if(m>=0){sz+=o[2]*E[m][i];nv+=o[2]}}return sz/nv}));
+ const min=mod==='nappal'?[26,26,27]:[1.1,1.2,1.7];return {f,E:E.map(e=>e.map((v,i)=>v+min[i]))}}
+function vilagit(){const L=forrasok(),exp=mod==='nappal'?34:120,ls=ROOMS.map(()=>[0,0]);
+ for(const h of halok){const n=h.pos.length/3,out=new Float32Array(n*3);let sj=0,szoba=h.szoba;
+  for(let v=0;v<n;v++){if(h.szobak)while(sj<h.szobak.length&&h.szobak[sj][0]<=v)szoba=h.szobak[sj++][1];const g=ROOMS[szoba].g,P=[h.pos[v*3],h.pos[v*3+2],h.pos[v*3+1]],Nn=[h.nor[v*3],h.nor[v*3+2],h.nor[v*3+1]],e=L.E[g].slice();
+   if(h.feny){out[v*3]=out[v*3+1]=out[v*3+2]=9;continue}
+   for(const q of L.f[g]){const d=[q.p[0]-P[0],q.p[1]-P[1],q.p[2]-P[2]],D2=Math.max(144,d[0]*d[0]+d[1]*d[1]+d[2]*d[2]),D=Math.sqrt(D2),c=(d[0]*Nn[0]+d[1]*Nn[1]+d[2]*Nn[2])/D;if(c<=0)continue;
+    let I=q.lm/(4*Math.PI);if(q.irany){const t=-(d[0]*q.irany[0]+d[1]*q.irany[1]+d[2]*q.irany[2])/D;if(t<=0)continue;I=q.lm*(q.m+1)/(2*Math.PI)*Math.pow(t,q.m)}
+    const l=I*c/(D2/1e4);e[0]+=l*q.c[0];e[1]+=l*q.c[1];e[2]+=l*q.c[2]}
+   if(h.padlo){ls[h.szoba][0]+=(e[0]*.3+e[1]*.6+e[2]*.1);ls[h.szoba][1]++}
+   const t=Nn[2]>.5?1:Nn[2]<-.5?.95:Math.abs(Nn[0])>.7?.93:.97;for(let i=0;i<3;i++)out[v*3+i]=t*(1-Math.exp(-e[i]/exp))}
+  h.lit=out}
+ lux=ls.map(a=>a[1]?a[0]/a[1]:0)}
+
+/* ---------- A teljes jelenet ---------- */
+function epit(){halok=[];tokH=null;const tk=halo('tok','Ajtótokok',4,null,{szobak:[]});tokH=tk;
+ for(const r of ROOMS){const p=r.p,x0=Math.min(...p.map(q=>q[0])),y0=Math.min(...p.map(q=>q[1]));
+  sokszog(halo('padlo-'+r.i,r.n+' – padló',r.i,null,{padlo:1}),p,r.zf,true,x0,y0);
+  const mz=MEZO[r.i],md=stilus('mezo-'+r.i);if(mz&&!md.ki){const h=halo('mezo-'+r.i,r.n+' – a padló középső mezője',r.i,md,{mezo:1});mz.forEach(q=>lapos(h,[q[0],q[1],r.zf+.15],[1,0,0],[0,1,0],q[2],q[3],[0,0,1],0,0))}
+  const cs=CSIK[r.i],cd=stilus('csik-'+r.i);if(cs&&!cd.ki){const h=halo('csik-'+r.i,r.n+' – díszcsík a padlón',r.i,cd,{mezo:1}),l=cs.par||[[cs.r[0],cs.r[1],cs.r[2],cs.v],[cs.r[0],cs.r[1]+cs.r[3]-cs.v,cs.r[2],cs.v],[cs.r[0],cs.r[1],cs.v,cs.r[3]],[cs.r[0]+cs.r[2]-cs.v,cs.r[1],cs.v,cs.r[3]]];l.forEach(q=>lapos(h,[q[0],q[1],r.zf+.22],[1,0,0],[0,1,0],q[2],q[3],[0,0,1],0,0))}
+  sokszog(halo('plafon-'+r.i,r.n+' – mennyezet',r.i,null,{teto:1}),p,H,false,x0,y0);
+  const pm=PMEZO[r.i],pd=stilus('pmezo-'+r.i);if(pm&&!pd.ki)lapos(halo('pmezo-'+r.i,r.n+' – a mennyezet középső mezője',r.i,pd,{teto:1,mezo:1}),[pm[0],pm[1],H-1.5],[1,0,0],[0,1,0],pm[2],pm[3],[0,0,-1],0,0);
+  falak(r)}
+ nyilasok();ablakok();ajtok();fixek();butorok();KON.epit();ELO.epit();ledRajz();falteto();kilatas();
+ halok=halok.filter(h=>h.idx.length);vilagit()}
+function falteto(){const h=halo('','',0,sz('#3a3f47'),{csakfelul:1,feny:1}),xs=new Set([-30,827]),ys=new Set([-30,732]),be=p=>p.forEach(q=>{xs.add(q[0]);ys.add(q[1])});ROOMS.forEach(r=>be(r.p));NYIL.forEach(o=>o.i!==5&&be(o.p));be([[SZEKR[0],SZEKR[1]],[SZEKR[0]+SZEKR[2],SZEKR[1]+SZEKR[3]]]);
+ for(let v=300;v<=525;v+=6)xs.add(v);for(let v=455;v<=492;v+=3)ys.add(v);const X=[...xs].sort((a,b)=>a-b),Y=[...ys].sort((a,b)=>a-b);
+ for(let i=0;i<X.length-1;i++)for(let j=0;j<Y.length-1;j++){const w=X[i+1]-X[i],d=Y[j+1]-Y[j];if(w<.05||d<.05)continue;const x=X[i]+w/2,y=Y[j]+d/2;if(roomAt(x,y)>=0||inR(x,y,SZEKR)||NYIL.some(o=>B.inPoly(x,y,o.p)))continue;lapos(h,[X[i],Y[j],H],[1,0,0],[0,1,0],w,d,[0,0,1],0,0,null,900)}}
+function kilatas(){const d={t:'kilatas',c:'#bcd3e6'};const k=(r,O,U,n)=>{const h=halo('','',r,d,{csakbent:1,feny:1});h.b=[1,1,3000,-1500];lapos(h,O,U,[0,0,1],3000,1500,n,0,0,null,3000)};
+ k(0,[-900,1850,-560],[0,-1,0],[1,0,0]);k(8,[2100,1600,-560],[-1,0,0],[0,-1,0])}
+function festKilatas(){const c=document.createElement('canvas');c.width=c.height=N;const g=c.getContext('2d'),r=rnd(11),ej=mod!=='nappal',q=g.createLinearGradient(0,0,0,N*.62);q.addColorStop(0,ej?'#0c1426':'#7fb0dd');q.addColorStop(1,ej?'#27314a':'#e6eef4');g.fillStyle=q;g.fillRect(0,0,N,N);
+ g.fillStyle=ej?'#141b2a':'#a9b6b0';g.fillRect(0,N*.56,N,N);for(let i=0;i<16;i++){const x=i*34-6+r()*10,w=24+r()*26,t=N*(.45+r()*.1);g.fillStyle=ej?'#1b2334':['#d8d6cc','#cfd2cc','#dccfbb','#c8cdd2'][i%4];g.fillRect(x,t,w,N*.62-t);for(let y=t+4;y<N*.6;y+=7)for(let u=x+3;u<x+w-4;u+=6){g.fillStyle=ej?(r()<.3?'#f1cf83':'#222b3e'):'#8e9aa5';g.fillRect(u,y,3,3.4)}}
+ g.fillStyle=ej?'#0f1622':'#7f8b74';for(let i=0;i<70;i++)g.fillRect(r()*N,N*(.6+r()*.05),12,14);g.fillRect(0,N*.64,N,N);return c}
+
+/* ---------- WebGL ---------- */
+let gl=null,prog=null,loc={},texek=new Map(),vaszon=null,kell=false,nyitva=false,kivalasztott='';
+const VS='attribute vec3 p;attribute vec2 u;attribute vec3 a;attribute vec3 l;uniform mat4 m;varying vec2 vu;varying vec3 va;varying vec3 vl;void main(){vu=u;va=a;vl=l;gl_Position=m*vec4(p,1.0);}';
+const FS='precision mediump float;varying vec2 vu;varying vec3 va;varying vec3 vl;uniform sampler2D t;uniform float s;void main(){vec3 c=pow(texture2D(t,vu).rgb*va,vec3(2.2))*min(vl,vec3(1.0));c=pow(c,vec3(0.4545));c=mix(c,vec3(0.15,0.45,1.0),s);gl_FragColor=vec4(c,1.0);}';
+function glIndit(){if(gl)return true;gl=vaszon.getContext('webgl',{antialias:true})||vaszon.getContext('experimental-webgl');if(!gl)return false;
+ const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o)||'shader');return o};
+ prog=gl.createProgram();gl.attachShader(prog,sh(gl.VERTEX_SHADER,VS));gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(prog);gl.useProgram(prog);
+ for(const k of ['p','u','a','l']){loc[k]=gl.getAttribLocation(prog,k);gl.enableVertexAttribArray(loc[k])}for(const k of ['m','t','s'])loc['_'+k]=gl.getUniformLocation(prog,k);
+ gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);return true}
+function tex(d){const k=JSON.stringify(d)+(d.t==='kilatas'?mod:'');let t=texek.get(k);if(t)return t;const c=d.t==='kilatas'?festKilatas():festMinta(d);t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c);gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+ const e=gl.getExtension('EXT_texture_filter_anisotropic');if(e)gl.texParameterf(gl.TEXTURE_2D,e.TEXTURE_MAX_ANISOTROPY_EXT,8);texek.set(k,t);return t}
+function feltolt(){for(const h of regiek){h.gb.forEach(b=>gl.deleteBuffer(b));gl.deleteBuffer(h.ib)}regiek=halok;
+ for(const h of halok){h.gb=[h.pos,h.uv,h.alb,h.lit].map(a=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,a instanceof Float32Array?a:new Float32Array(a),gl.STATIC_DRAW);return b});h.ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,h.ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(h.idx),gl.STATIC_DRAW)}}
+let regiek=[];
+
+/* ---------- Kamera ---------- */
+const kam={x:590,y:150,yaw:68,pitch:-6,szem:165,felul:false,oy:25,op:58,od:1150};
+const HELY=[[470,60,235,-8],[250,665,315,-10],[480,400,270,-6],[480,670,325,-10],[590,150,68,-8],[587,452,0,-8],[660,306,90,-26],[658,430,90,-22],[590,500,140,-10]];// x, y, irány (0 = a bejárat felé, 90 = jobbra), dőlés
+const szor=(a,b)=>{const o=new Array(16);for(let i=0;i<4;i++)for(let j=0;j<4;j++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+j]*b[i*4+k];o[i*4+j]=s}return o};
+function kamera(asp){const R=Math.PI/180;let E,f;
+ if(kam.felul){const y=kam.oy*R,p=kam.op*R,d=kam.od*(asp<1?1/Math.max(.5,asp):1);f=[Math.sin(y)*Math.cos(p),-Math.sin(p),-Math.cos(y)*Math.cos(p)];E=[398-f[0]*d,60-f[1]*d,350-f[2]*d]}
+ else{const y=kam.yaw*R,p=kam.pitch*R,r=roomAt(kam.x,kam.y);f=[Math.sin(y)*Math.cos(p),Math.sin(p),-Math.cos(y)*Math.cos(p)];E=[kam.x,kam.szem+(r>=0?ROOMS[r].zf:0),kam.y]}
+ let s=[-f[2],0,f[0]];const l=Math.hypot(s[0],s[2])||1;s=[s[0]/l,0,s[2]/l];const u=[s[1]*f[2]-s[2]*f[1],s[2]*f[0]-s[0]*f[2],s[0]*f[1]-s[1]*f[0]];
+ const v=[s[0],u[0],-f[0],0,s[1],u[1],-f[1],0,s[2],u[2],-f[2],0,-(s[0]*E[0]+s[1]*E[1]+s[2]*E[2]),-(u[0]*E[0]+u[1]*E[1]+u[2]*E[2]),f[0]*E[0]+f[1]*E[1]+f[2]*E[2],1];
+ const fv=kam.felul?45:asp<1?82:68,t=1/Math.tan(fv*R/2),n=kam.felul?60:4,F=6000,pr=[t/asp,0,0,0,0,t,0,0,0,0,(F+n)/(n-F),-1,0,0,2*F*n/(n-F),0];return {m:szor(pr,v),E,f,s,u,t,asp}}
+const latszik=h=>h.felso&&modul(h).rejtve(h)?false:kam.felul?!h.teto&&!h.csakbent:!h.csakfelul;
+function rajzol(){const d=Math.min(window.devicePixelRatio||1,2),w=Math.round(vaszon.clientWidth*d),h=Math.round(vaszon.clientHeight*d);if(!w||!h)return;if(vaszon.width!==w||vaszon.height!==h){vaszon.width=w;vaszon.height=h}
+ gl.viewport(0,0,w,h);kam.felul?gl.clearColor(.9,.92,.95,1):gl.clearColor(.75,.83,.9,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);const KM=kamera(w/h).m;let elozo=null;gl.uniformMatrix4fv(loc._m,false,new Float32Array(KM));gl.activeTexture(gl.TEXTURE0);gl.uniform1i(loc._t,0);
+ for(const q of halok){if(!latszik(q)||!q.gb)continue;const mm=q.test||null;if(mm!==elozo){elozo=mm;gl.uniformMatrix4fv(loc._m,false,new Float32Array(mm?szor(KM,modul(q).matrix(q)):KM))}gl.bindTexture(gl.TEXTURE_2D,tex(q.def));gl.uniform1f(loc._s,q.kulcs&&q.kulcs===kivalasztott&&villan>0||(q.led&&q.led===kivLed||q.butor&&q.butor===kivB)&&villan>0?.28:0);
+  [['p',3],['u',2],['a',3],['l',3]].forEach((k,i)=>{gl.bindBuffer(gl.ARRAY_BUFFER,q.gb[i]);gl.vertexAttribPointer(loc[k[0]],k[1],gl.FLOAT,false,0,0)});gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,q.ib);gl.drawElements(gl.TRIANGLES,q.idx.length,gl.UNSIGNED_SHORT,0)}}
+let konyhaKell=false,villan=0,utolso=0,epitKell=true,fut=false;const gomb={},bot={x:0,y:0};
+const piszkos=()=>{fix2=null;epitKell=true;kerj();panel()};
+const kerj=()=>{kell=true;if(nyitva&&!fut){fut=true;utolso=0;requestAnimationFrame(kor)}};
+function lep(dt){let e=(gomb.w?1:0)-(gomb.s?1:0)-bot.y,o=(gomb.d?1:0)-(gomb.a?1:0)+bot.x,f=(gomb.e?1:0)-(gomb.q?1:0);if(f){kam.yaw+=f*90*dt;kell=true}if(kam.felul||(!e&&!o))return !!f;const l=Math.hypot(e,o);if(l>1){e/=l;o/=l}
+ const y=kam.yaw*Math.PI/180,v=(gomb.shift?330:190)*dt,dx=(Math.sin(y)*e+Math.cos(y)*o)*v,dy=(-Math.cos(y)*e+Math.sin(y)*o)*v;if(szabad(kam.x+dx,kam.y))kam.x+=dx;if(szabad(kam.x,kam.y+dy))kam.y+=dy;kam.szem+=(165-kam.szem)*Math.min(1,dt*5);kell=true;return true}
+function kor(t){if(!nyitva){fut=false;return}const eltelt=utolso?Math.min(.6,(t-utolso)/1000):.016,dt=Math.min(.05,eltelt);utolso=t;let m=lep(dt);let km=false;if(!epitKell)for(let q=eltelt;q>.001;q-=.04){const e1=KON.lep(Math.min(q,.04)),e2=ELO.lep(Math.min(q,.04));if(e1||e2)km=true;else break}if(km){m=true;kell=true;if(ful==='konyha'||ful==='eloszoba')konyhaKell=true}else if(konyhaKell){konyhaKell=false;panel()}if(villan>0){villan-=dt;kell=true}
+ if(epitKell){epitKell=false;epit();feltolt();luxIr()}if(kell){kell=false;rajzol()}if(m||villan>0||kell||epitKell||KON.dolga()||ELO.dolga())requestAnimationFrame(kor);else fut=false}
+
+/* ---------- Kijelölés koppintással ---------- */
+function sugar(cx,cy){const r=vaszon.getBoundingClientRect(),k=kamera(r.width/r.height),x=((cx-r.left)/r.width*2-1)*k.asp/k.t,y=(1-(cy-r.top)/r.height*2)/k.t;return {o:k.E,d:[0,1,2].map(i=>k.f[i]+k.s[i]*x+k.u[i]*y)}}
+function talalat(s0){let jo=null,bt=1e9;for(const h of halok){if(!latszik(h)||h.csakbent)continue;const moz=h.test?modul(h).vissza(h):null,s=moz?sugarBe(s0,moz.i):s0;const P=h.pos,I=h.idx;for(let i=0;i<I.length;i+=3){const a=I[i]*3,b=I[i+1]*3,c=I[i+2]*3,e1=[P[b]-P[a],P[b+1]-P[a+1],P[b+2]-P[a+2]],e2=[P[c]-P[a],P[c+1]-P[a+1],P[c+2]-P[a+2]],d=s.d,q=[d[1]*e2[2]-d[2]*e2[1],d[2]*e2[0]-d[0]*e2[2],d[0]*e2[1]-d[1]*e2[0]],det=e1[0]*q[0]+e1[1]*q[1]+e1[2]*q[2];if(det<1e-7)continue;
+   const T=[s.o[0]-P[a],s.o[1]-P[a+1],s.o[2]-P[a+2]],u=(T[0]*q[0]+T[1]*q[1]+T[2]*q[2])/det;if(u<0||u>1)continue;const w=[T[1]*e1[2]-T[2]*e1[1],T[2]*e1[0]-T[0]*e1[2],T[0]*e1[1]-T[1]*e1[0]],v=(d[0]*w[0]+d[1]*w[1]+d[2]*w[2])/det;if(v<0||u+v>1)continue;
+   const t=(e2[0]*w[0]+e2[1]*w[1]+e2[2]*w[2])/det;if(t>1&&t<bt-(h.mezo?.5:0)){bt=t;jo={h,p:[s0.o[0]+s0.d[0]*t,s0.o[2]+s0.d[2]*t,s0.o[1]+s0.d[1]*t],n:[h.nor[a],h.nor[a+2],h.nor[a+1]]}}}}return jo}
+const sugarBe=(s,i)=>{const f=(v,w)=>[0,1,2].map(r=>i[r*4]*v[0]+i[r*4+1]*v[2]+i[r*4+2]*v[1]+(w?i[r*4+3]:0)),o=f(s.o,1),d=f(s.d,0);return {o:[o[0],o[2],o[1]],d:[d[0],d[2],d[1]]}};
+let ful='felulet',kivLed='',rak=null,elso=null,uzenet='';
+function koppint(x,y){const t=talalat(sugar(x,y));if(!t)return;if(rak){ledRak(t);return}
+ if(t.h.nyit){const m=modul(t.h);m.kijelol(t.h.kulcs);m.kapcsol(t.h.nyit);ful=m===ELO?'eloszoba':'konyha';panel(true);return}
+ if(t.h.led){ful='led';kivLed=t.h.led;villan=.8;panel(true);kerj();return}
+ if(t.h.butor){uzenet='';ful='butor';kivB=t.h.butor;villan=.8;$('v3p').classList.remove('zart');panel(true);kerj();return}
+ if(!t.h.kulcs)return;uzenet='';kivalasztott=t.h.kulcs;kivCimke=cimke(t.h);kivH=t.h;villan=.8;ful='felulet';$('v3p').classList.remove('zart');panel(true);kerj()}
+let kivCimke='',kivH=null,kivB='';
+/* Bútor mozgatása a 3D-ben: a nyilak ahhoz igazodnak, amerre nézel */
+function pButor(){const it=B.S.items.get(kivB);if(!it||it.plan!==plan())return '<p class="small">Koppints egy bútorra a képen, és itt mozgathatod.</p>';const c=B.catOf(it),b=(k,n)=>'<button data-b="'+k+'">'+n+'</button>',p=B.gond(kivB);
+ return '<b>'+esc(c.name)+'</b><p class="small">'+esc(c.w)+' × '+esc(c.d)+' cm. A nyilak ahhoz igazodnak, amerre éppen nézel.</p>'+(p.length?p.map(q=>'<p class="uz">'+esc(q[1])+'</p>').join(''):'<p class="small">✓ Elfér, semmibe nem ütközik.</p>')
+ +'<div class="nyil"><i></i>'+b('t10','↑ 10 cm')+'<i></i>'+b('b10','← 10 cm')+b('k10','↓ 10 cm')+b('j10','→ 10 cm')+'</div><div class="nyil"><i></i>'+b('t1','↑ 1 cm')+'<i></i>'+b('b1','← 1 cm')+b('k1','↓ 1 cm')+b('j1','→ 1 cm')+'</div><div class="seg">'+b('fb','⟲ 90°')+b('fj','⟳ 90°')+b('tor','Törlés')+'</div>'}
+function butorMozdit(k){const it=B.S.items.get(kivB);if(!it)return;if(it.lock){uzenet='Ez a bútor zárolva van. A felülnézetben oldhatod fel.';panel(true);return}uzenet='';if(k==='tor'){ment('items',kivB,null);kivB='';panel(true);return}
+ const u=mix(it);if(k==='fb'||k==='fj')u.r=((Math.round((it.r||0)/90)*90+(k==='fj'?90:-90))%360+360)%360;else{const n=+k.slice(1),y=Math.round((kam.felul?kam.oy:kam.yaw)/90)*90*Math.PI/180+({t:0,j:1,k:2,b:3})[k[0]]*Math.PI/2;u.x=Math.round(it.x+Math.sin(y)*n);u.y=Math.round(it.y-Math.cos(y)*n)}ment('items',kivB,u);panel(true)}
+function ledRak(t){const r=Math.max(0,roomAt(t.p[0]+t.n[0]*3,t.p[1]+t.n[1]*3)),p=t.p.map((v,i)=>Math.round((v+t.n[i]*2)*10)/10),a=LALAP[rak];
+ if(rak==='szalag'){if(!elso){elso={p,r};uzenet='Most koppints a szalag másik végére.';panel(true);return}
+  const b=p.slice(),e=elso.p,d=[0,1,2].map(i=>Math.abs(b[i]-e[i])),m=Math.max(...d);[0,1,2].forEach(i=>{if(d[i]<m*.08)b[i]=e[i]});ujLed(mix({t:'szalag',szoba:elso.r,x:e[0],y:e[1],z:e[2],x2:b[0],y2:b[1],z2:b[2]},a));return}
+ ujLed(mix({t:rak,szoba:r,x:Math.round(p[0]),y:Math.round(p[1]),z:Math.round(p[2])},a))}
+function ujLed(l){const id='l-'+B.uid();l.plan=plan();rak=null;elso=null;uzenet='';kivLed=id;ment('ledek',id,l);if(mod==='nappal')uzenet='Lerakva. A fényét Este vagy Csak LED módban látod jól.';panel(true)}
+
+/* ---------- Saját kép: négy sarok, kiegyenesítés, színek ---------- */
+function homog(q){// egységnégyzet -> négyszög
+ const [a,b,c,d]=q,dx1=b[0]-c[0],dx2=d[0]-c[0],dx3=a[0]-b[0]+c[0]-d[0],dy1=b[1]-c[1],dy2=d[1]-c[1],dy3=a[1]-b[1]+c[1]-d[1],D=dx1*dy2-dx2*dy1||1e-9,g=(dx3*dy2-dx2*dy3)/D,h=(dx1*dy3-dx3*dy1)/D;
+ return (u,v)=>{const w=g*u+h*v+1;return [((b[0]-a[0]+g*b[0])*u+(d[0]-a[0]+h*d[0])*v+a[0])/w,((b[1]-a[1]+g*b[1])*u+(d[1]-a[1]+h*d[1])*v+a[1])/w]}}
+function egyenget(im,q,arany){const M=1000/Math.max(im.width,im.height),c=document.createElement('canvas');c.width=Math.round(im.width*M);c.height=Math.round(im.height*M);const g=c.getContext('2d');g.drawImage(im,0,0,c.width,c.height);const S=g.getImageData(0,0,c.width,c.height),K=384,w=arany>=1?K:Math.max(48,Math.round(K*arany)),h=arany>=1?Math.max(48,Math.round(K/arany)):K,o=document.createElement('canvas');o.width=w;o.height=h;
+ const og=o.getContext('2d'),D=og.createImageData(w,h),f=homog(q.map(p=>[p[0]*c.width,p[1]*c.height]));for(let y=0;y<h;y++)for(let x=0;x<w;x++){const p=f((x+.5)/w,(y+.5)/h),i=(Math.max(0,Math.min(c.height-1,p[1]|0))*c.width+Math.max(0,Math.min(c.width-1,p[0]|0)))*4,j=(y*w+x)*4;for(let k=0;k<3;k++)D.data[j+k]=S.data[i+k];D.data[j+3]=255}og.putImageData(D,0,0);return {url:o.toDataURL('image/jpeg',.74),szinek:foszin(D.data)}}
+function foszin(a){let k=[];const P=[];for(let i=0;i<a.length;i+=4*37)P.push([a[i],a[i+1],a[i+2]]);P.sort((x,y)=>x[0]+x[1]+x[2]-y[0]-y[1]-y[2]);for(let i=0;i<4;i++)k.push(P[Math.floor(P.length*(i+.5)/4)].slice());
+ let db=[];for(let t=0;t<8;t++){const s=k.map(()=>[0,0,0,0]);for(const p of P){let b=0,bd=1e9;k.forEach((c,i)=>{const d=(c[0]-p[0])*(c[0]-p[0])+(c[1]-p[1])*(c[1]-p[1])+(c[2]-p[2])*(c[2]-p[2]);if(d<bd){bd=d;b=i}});for(let i=0;i<3;i++)s[b][i]+=p[i];s[b][3]++}k=s.map((q,i)=>q[3]?[q[0]/q[3],q[1]/q[3],q[2]/q[3]]:k[i]);db=s.map(q=>q[3])}
+ return k.map((c,i)=>[c,db[i]]).filter(e=>e[1]>0).sort((x,y)=>y[1]-x[1]).map(e=>'#'+e[0].map(v=>Math.round(v).toString(16).padStart(2,'0')).join(''))}
+function kepBe(file){const r=new FileReader();r.onload=()=>{const im=new Image();im.onerror=()=>{uzenet='Ezt a képet nem tudom megnyitni. Próbáld JPG vagy PNG formában.';panel(true)};im.onload=()=>vago(im);im.src=r.result};r.readAsDataURL(file)}
+function vago(im){const d=$('v3k');let q=[[.08,.08],[.92,.08],[.92,.92],[.08,.92]],fog=-1;
+ d.innerHTML='<h2>Burkolat a képről</h2><p class="small">Húzd a négy pontot egy lap négy sarkára. A ferdén fotózott lapot is kiegyenesíti.</p><canvas id="v3kc"></canvas><div class="fg"><div class="w2"><label for="v3kn">Név (pl. bolt és termék)</label><input id="v3kn" maxlength="80" value="Saját burkolat"></div><div><label for="v3kw">Kijelölt rész szélessége (cm)</label><input id="v3kw" type="number" inputmode="decimal" min="1" max="600" value="60"></div><div><label for="v3kh">Magassága (cm)</label><input id="v3kh" type="number" inputmode="decimal" min="1" max="600" value="60"></div></div><div class="dact"><button type="button" id="v3kx">Mégse</button><button type="button" class="pri" id="v3ko">Mentés</button></div>';
+ d.showModal();const c=$('v3kc'),W=Math.min(d.clientWidth-36,460),s=Math.min(W/im.width,window.innerHeight*.45/im.height);c.width=im.width*s*2;c.height=im.height*s*2;c.style.width=im.width*s+'px';c.style.height=im.height*s+'px';const g=c.getContext('2d');
+ const rajz=()=>{g.drawImage(im,0,0,c.width,c.height);g.strokeStyle='#2d7dff';g.lineWidth=4;g.beginPath();q.forEach((p,i)=>i?g.lineTo(p[0]*c.width,p[1]*c.height):g.moveTo(p[0]*c.width,p[1]*c.height));g.closePath();g.stroke();q.forEach(p=>{g.beginPath();g.arc(p[0]*c.width,p[1]*c.height,18,0,7);g.fillStyle='rgba(255,255,255,.75)';g.fill();g.stroke()})};rajz();
+ const poz=e=>{const r=c.getBoundingClientRect();return [Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))]};
+ c.onpointerdown=e=>{const p=poz(e);let b=1e9;q.forEach((t,i)=>{const l=Math.hypot(t[0]-p[0],t[1]-p[1]);if(l<b){b=l;fog=i}});c.setPointerCapture(e.pointerId);q[fog]=p;rajz()};c.onpointermove=e=>{if(fog>=0){q[fog]=poz(e);rajz()}};c.onpointerup=c.onpointercancel=()=>{fog=-1};
+ $('v3kx').onclick=()=>d.close();$('v3ko').onclick=()=>{const w=parseFloat($('v3kw').value)||60,h=parseFloat($('v3kh').value)||60,e=egyenget(im,q,w/h),id='m-'+B.uid();d.close();B.put('mintak',id,{nev:$('v3kn').value.trim()||'Saját burkolat',w,h,img:e.url,szinek:e.szinek});if(kivalasztott)modosit({t:'kep',kep:id,w,h,f:2,g:'#9a9184',e:0});else{uzenet='A minta elmentve. Koppints egy falra vagy padlóra, és ott kiválaszthatod.';panel(true)}}}
+
+/* ---------- Kezelőfelület ---------- */
+let egesz=false;
+function modosit(v){if(!kivalasztott)return;const cel=[kivalasztott];if(egesz&&/^fal-/.test(kivalasztott)){const r=kivalasztott.split('-')[1],also=/also$/.test(kivalasztott);ROOMS[r].p.forEach((_,e)=>{const k='fal-'+r+'-'+e+(also?'-also':'');if(k!==kivalasztott&&(!also||stilus('fal-'+r+'-'+e).ah))cel.push(k)})}
+ mentTobb(cel.map(k=>{const regi=stilus(k),uj=mix(k===kivalasztott||'ah' in v?regi:mix(stilus(kivalasztott),{ah:regi.ah||0}),v);return ['feluletek',docId(k),{plan:plan(),key:k,def:uj}]}));villan=0}
+const opt=(l,v)=>l.map(o=>'<option value="'+esc(o[0])+'"'+(String(o[0])===String(v)?' selected':'')+'>'+esc(o[1])+'</option>').join('');
+const szam=(id,l,v,a)=>'<div><label for="'+id+'">'+l+'</label><input id="'+id+'" data-v="'+id+'" type="number" inputmode="decimal" step="any" value="'+esc(v)+'" '+(a||'')+'></div>';
+const szinM=(id,l,v)=>'<div><label for="'+id+'">'+l+'</label><input id="'+id+'" data-v="'+id+'" type="color" value="'+esc(v)+'"></div>';
+const val=(id,l,o,v)=>'<div><label for="'+id+'">'+l+'</label><select id="'+id+'" data-v="'+id+'">'+opt(o,v)+'</select></div>';
+function pFelulet(){let o='';if(!kivalasztott)return '<p class="small">Koppints a képen egy falra, padlóra, mennyezetre, ajtóra vagy a szekrényre, és itt átállíthatod a színét, a burkolatát.</p>'+mintaLista();
+ const d=stilus(kivalasztott),fal=/^fal-/.test(kivalasztott),also=/also$/.test(kivalasztott),mz=/^(mezo|csik|pmezo)-/.test(kivalasztott);
+ o+='<b>'+esc(kivCimke)+'</b>';if(fal)o+='<div class="seg"><button data-e="0" class="'+(egesz?'':'on')+'">Csak ez a fal</button><button data-e="1" class="'+(egesz?'on':'')+'">A szoba összes fala</button></div>';
+ o+='<div class="seg">'+[['szin','Festék'],['lap','Csempe, lap'],['fa','Fa'],['kep','Saját kép']].map(t=>'<button data-t="'+t[0]+'" class="'+(d.t===t[0]?'on':'')+'">'+t[1]+'</button>').join('')+'</div>';
+ if(d.t!=='kep')o+=paletta();o+='<div class="fg">';if(d.t!=='kep')o+=szinM('c','Szín',d.c);
+ if(d.t==='lap')o+=val('m','Mintázat',[['sima','Sima'],['marvany','Márvány'],['beton','Beton, kő'],['granit','Gránit'],['vegyes','Kevert árnyalatú mozaik']],d.m);
+ if(d.t==='fa')o+=szam('w','Deszka szélessége (cm)',d.w||15,'min="3" max="60"')+szam('h','Hossza (cm)',d.h||120,'min="20" max="400"');
+ if(d.t==='lap'||d.t==='kep')o+=szam('w','Lap szélessége (cm)',d.w,'min="1" max="600"')+szam('h','Lap magassága (cm)',d.h,'min="1" max="600"')+szam('f','Fuga (mm)',d.f||0,'min="0" max="30"')+szinM('g','Fuga színe',d.g||'#9a9184')+val('e','Rakás',[[0,'Hálóban'],[1,'Fél lappal eltolva']],d.e||0);
+ if(fal&&!also)o+=szam('ah','Külön alsó sáv magassága (cm, 0 = nincs)',d.ah||0,'min="0" max="262"');o+='</div>';
+ if(d.t==='kep'){const m=B.S.mintak.get(d.kep);if(m&&m.szinek)o+='<p class="small">A kép színei: '+m.szinek.map(c=>'<span class="szn" style="background:'+esc(/^#[0-9a-f]{6}$/i.test(c)?c:'#ccc')+'"></span> '+esc(c)).join(' ')+'</p>'}
+ if(d.t==='kep'||!B.S.mintak.size)o+=mintaLista();
+ if(kivH&&kivH.ajto!==undefined)o+='<button data-a="ajto">'+(zart[kivH.ajto]?'Ajtó kinyitása':'Ajtó becsukása')+'</button> ';if(mz)o+='<button data-a="ki">'+(d.ki?'Visszatesz':'Ez a rész ne legyen')+'</button> ';
+ return o+'<button data-a="alap">Vissza a mostanira</button>'}
+const PAL=[['Fehér','#ffffff'],['Törtfehér','#efece4'],['Krém','#eadfc8'],['Bézs','#d8c6a5'],['Homokbarna','#c2a27a'],['Tejeskávé','#a98663'],['Karamell','#b0763f'],['Mogyoró','#8d6846'],['Dió','#6b4a32'],['Csokoládé','#4b3022'],['Kávé','#35241c'],['Szürkésbarna','#9b8d7d'],['Világosszürke','#cfd1d1'],['Szürke','#94989a'],['Antracit','#43484d'],['Fekete','#1d1f22'],['Zsályazöld','#a3b19b'],['Szürkészöld','#5f7a6c'],['Olíva','#7a7a4b'],['Sötétzöld','#2f4a3c'],['Halványkék','#bfd0da'],['Galambkék','#7690a3'],['Tengerkék','#2f4b66'],['Türkiz','#4f9a98'],['Vajsárga','#f0dc9c'],['Mustár','#c8982f'],['Terrakotta','#b8674a'],['Téglavörös','#8f3f33'],['Bordó','#5e2530'],['Púder','#dcb9ae'],['Levendula','#b3a8c6'],['Padlizsán','#54405e']];
+function paletta(){return '<div class="pal">'+PAL.map(c=>'<button data-c="'+c[1]+'" style="background:'+c[1]+'" title="'+c[0]+'" aria-label="'+c[0]+'"></button>').join('')+'</div>'+kepPal()}
+function kepPal(){const s=new Set();for(const m of B.S.mintak.values())(m.szinek||[]).forEach(c=>/^#[0-9a-f]{6}$/i.test(c)&&s.add(c));return s.size?'<p class="small">Színek a feltöltött képekről:</p><div class="pal">'+[...s].slice(0,24).map(c=>'<button data-c="'+c+'" style="background:'+c+'" title="'+c+'" aria-label="Szín '+c+'"></button>').join('')+'</div>':''}
+function mintaLista(){return '<div class="mt">'+[...B.S.mintak.entries()].map(e=>'<div><button data-m="'+esc(e[0])+'" title="'+esc(e[1].nev)+'"><img alt="" src="'+(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(e[1].img||'')?e[1].img:'')+'"><span>'+esc(e[1].nev)+'<br>'+esc(e[1].w)+'×'+esc(e[1].h)+' cm</span></button><button data-mx="'+esc(e[0])+'" aria-label="Minta törlése">×</button></div>').join('')+'<label class="up">+ Kép feltöltése<input type="file" id="v3f" accept="image/*"></label></div>'}
+function pLed(){const l=ledek();let o='<div class="seg w">'+Object.keys(LTIP).map(t=>'<button data-l="'+t+'" class="'+(rak===t?'on':'')+'">+ '+LTIP[t]+'</button>').join('')+'</div>';
+ const k=B.S.ledek.get(kivLed);if(k&&k.plan===plan()&&LTIP[k.t]){const sz=k.t==='korben'||k.t==='szalag';o+='<b>'+LTIP[k.t]+'</b> <span class="small">'+esc(ROOMS[k.szoba].n)+(sz?', '+hossz(k).toFixed(1).replace('.',',')+' m':'')+'</span><div class="fg">'+szam('lm',sz?'Fényerő (lumen / méter)':'Fényerő (lumen)',k.lm,'min="10" max="10000"')
+   +val('k','Fehér árnyalata',[[2700,'2700 K, meleg'],[3000,'3000 K, meleg fehér'],[4000,'4000 K, semleges'],[6000,'6000 K, hideg'],['szin','Színes']],k.szin?'szin':k.k)+(k.szin?szinM('lszin','Fény színe',k.szin):'')+(k.t==='korben'?szam('z','Magasság a padlótól (cm)',k.z,'min="5" max="261"')+szam('be','Távolság a faltól (cm)',k.be||4,'min="1" max="80"'):'')+(k.t==='panel'?szam('pm','Panel mérete (cm)',k.m||40,'min="10" max="120"'):'')+(k.t==='fuggo'?szam('le','Belógás (cm)',k.le||60,'min="15" max="180"'):'')+(['spot','panel','fali','fuggo'].includes(k.t)?szam('x','Hely jobbra (cm)',k.x)+szam('y','Hely lefelé az alaprajzon (cm)',k.y):'')+(k.t==='fali'?szam('z','Magasság (cm)',k.z,'min="10" max="250"'):'')+'</div><button data-a="ltor" class="dang">Törlés</button> <button data-a="lmas">Másolat 60 cm-rel arrébb</button>'}
+ if(l.length){const m=l.reduce((s,e)=>s+hossz(e[1]),0),W=l.reduce((s,e)=>s+osszLm(e[1]),0)/100;o+='<p class="small">'+l.length+' LED-elem, ebből '+m.toFixed(1).replace('.',',')+' m szalag; becsült fogyasztás kb. '+Math.round(W)+' W (100 lm/W-tal számolva).</p><ul class="ll">'+l.map(e=>'<li><button data-lk="'+esc(e[0])+'" class="'+(e[0]===kivLed?'on':'')+'">'+esc(ROOMS[e[1].szoba].n)+': '+LTIP[e[1].t]+'</button></li>').join('')+'</ul>'}
+ return o+'<p class="small" id="v3lux"></p>'}
+function luxIr(){const e=$('v3lux');if(e)e.textContent='Becsült átlagos fény a padlón, a mostani módban: '+ROOMS.map((r,i)=>r.n+' '+Math.round(lux[i])+' lx').join(', ')+'. Tájékoztató szám, a bútorok árnyékát nem számolja.'}
+function panel(eroltet){if(!nyitva)return;const p=$('v3b');if(!eroltet&&p.contains(document.activeElement)&&/INPUT|SELECT/.test(document.activeElement.tagName))return;
+ p.innerHTML=(uzenet?'<p class="uz">'+esc(uzenet)+'</p>':'')+(ful==='konyha'?KON.panelHtml():ful==='eloszoba'?ELO.panelHtml():ful==='butor'?pButor():ful==='felulet'?pFelulet():pLed());document.querySelectorAll('#v3t button').forEach(b=>b.classList.toggle('on',b.dataset.f===ful));document.querySelectorAll('#v3m [data-mod]').forEach(b=>b.classList.toggle('on',b.dataset.mod===mod));$('v3fel').classList.toggle('on',kam.felul);$('v3und').disabled=!undo.length;$('v3bot').style.display=kam.felul?'none':'';if(ful==='led')luxIr()}
+const CSS=`#v3{position:fixed;inset:0;z-index:20;background:var(--bg);display:none;grid-template-columns:minmax(0,1fr) 350px;grid-template-rows:auto minmax(0,1fr)}#v3.nyit{display:grid}
+#v3m{grid-column:1/-1;display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);overflow-x:auto}#v3m button,#v3m select{flex:none;width:auto}#v3m .sp{flex:1}
+#v3s{position:relative;min-height:0;overflow:hidden}#v3c{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;display:block}#v3bot{position:absolute;left:16px;bottom:16px;width:112px;height:112px;border-radius:50%;background:rgba(255,255,255,.4);border:2px solid rgba(20,30,45,.35);touch-action:none}#v3bot i{position:absolute;left:34px;top:34px;width:40px;height:40px;border-radius:50%;background:rgba(20,40,80,.65)}
+#v3h{position:absolute;right:10px;top:10px;font-size:13px;background:rgba(255,255,255,.85);color:#1c2127;padding:4px 10px;border-radius:8px;pointer-events:none}
+#v3p{border-left:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0}#v3t{display:flex;border-bottom:1px solid var(--line)}#v3t button{flex:1;border:0;border-radius:0;background:transparent;min-height:44px;padding:0 6px;border-bottom:2px solid transparent}@media(max-width:520px){#v3t button{flex:1 1 auto;font-size:13px;padding:0 4px}}
+#v3t button.on{border-bottom-color:var(--dim)}#v3t #v3z{display:none}
+#v3b{padding:12px;overflow:auto;flex:1}#v3b .seg{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}#v3b .seg.w button{flex:1 1 46%;white-space:normal;font-size:14px}#v3b .fg{margin:8px 0 12px}#v3b input[type=color],#v3k input[type=color]{padding:3px 5px}#v3b button{margin-bottom:6px}
+#v3b .pal{display:flex;flex-wrap:wrap;gap:6px}#v3b .pal button{width:40px;padding:0}#v3b .pal button.on{outline:3px solid var(--dim);outline-offset:1px}.szn{display:inline-block;width:16px;height:16px;border-radius:4px;border:1px solid var(--line);vertical-align:-3px}
+.mt{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}.mt>div{position:relative}.mt>div>button:first-child{width:100%;height:auto;padding:5px;white-space:normal;font-size:13px;line-height:1.3}.mt img{width:100%;height:70px;object-fit:cover;border-radius:5px;display:block;margin-bottom:4px}.mt [data-mx]{position:absolute;right:8px;top:8px;min-height:32px;width:32px;padding:0}.mt .up{display:flex;align-items:center;justify-content:center;text-align:center;min-height:90px;border:1.5px dashed var(--dim);border-radius:8px;color:var(--dim);cursor:pointer;position:relative}.mt .up input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.nyil{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0}.uz{background:color-mix(in srgb,var(--dim) 12%,var(--bg));padding:8px 10px;border-radius:8px;margin:0 0 10px}.ll{list-style:none;margin:0;padding:0}.ll button{width:100%;text-align:left;white-space:normal}#v3k canvas{display:block;margin:8px auto;touch-action:none;max-width:100%}
+@media(max-width:900px){#v3{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}#v3p{border-left:0;border-top:1px solid var(--line);height:42vh}#v3p.zart{height:46px;overflow:hidden}#v3t #v3z{display:block;flex:0 0 48px}#v3h{display:none}#v3bot{width:96px;height:96px}#v3bot i{left:26px;top:26px}}`;
+function felepit(){const st=document.createElement('style');st.textContent=CSS;document.head.appendChild(st);const d=document.createElement('div');d.id='v3';d.innerHTML='<div id="v3m"><button id="v3x" class="pri">← Felülnézet, bútorok</button><select id="v3r" aria-label="Ugrás helyiségbe"><option value="">Ugrás ide…</option>'+ROOMS.map(r=>'<option value="'+r.i+'">'+r.n+'</option>').join('')+'</select><button id="v3fel">Makett felülről</button><button data-mod="nappal">Nappal</button><button data-mod="este">Este</button><button data-mod="led">Csak LED</button><button id="v3und" title="A 3D-ben tett utolsó módosítás visszavonása">↶ Vissza</button></div><div id="v3s"><canvas id="v3c"></canvas><div id="v3bot" aria-label="Séta"><i></i></div><div id="v3h">Húzás: körbenézés · W A S D vagy nyilak: séta · Kattintás: felület kiválasztása</div></div><div id="v3p"><div id="v3t"><button data-f="konyha" id="v3kf">Konyha</button><button data-f="eloszoba">Előszoba</button><button data-f="butor">Bútor</button><button data-f="felulet">Szín</button><button data-f="led">LED</button><button id="v3z" aria-label="Panel összecsukása">▾</button></div><div id="v3b"></div></div>';document.body.appendChild(d);const k=document.createElement('dialog');k.id='v3k';document.body.appendChild(k);vaszon=$('v3c');
+ $('v3x').onclick=zar;$('v3und').onclick=vissza;$('v3fel').onclick=()=>{kam.felul=!kam.felul;panel(true);kerj()};$('v3z').onclick=()=>{$('v3p').classList.toggle('zart');$('v3z').textContent=$('v3p').classList.contains('zart')?'▴':'▾';kerj()};
+ $('v3r').onchange=e=>{const v=e.target.value;if(v!=='')ugras(+v);e.target.value='';e.target.blur()};
+ $('v3m').addEventListener('click',e=>{const m=e.target.dataset.mod;if(m){mod=m;piszkos();panel(true)}});$('v3t').addEventListener('click',e=>{const f=e.target.dataset.f;if(f){ful=f;rak=null;elso=null;uzenet='';$('v3p').classList.remove('zart');panel(true)}});
+ const b=$('v3b');b.addEventListener('click',kattint);b.addEventListener('change',valtozas);
+ const uj=new Map();let moz=0,tav=0;
+ vaszon.addEventListener('pointerdown',e=>{vaszon.setPointerCapture(e.pointerId);uj.set(e.pointerId,[e.clientX,e.clientY]);if(uj.size===1)moz=0;else moz=99;tav=0;if(document.activeElement&&document.activeElement.blur)document.activeElement.blur()});
+ vaszon.addEventListener('pointermove',e=>{const p=uj.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0],dy=e.clientY-p[1];moz+=Math.abs(dx)+Math.abs(dy);uj.set(e.pointerId,[e.clientX,e.clientY]);if(uj.size===2){const a=[...uj.values()],t=Math.hypot(a[0][0]-a[1][0],a[0][1]-a[1][1]);if(tav&&kam.felul)kam.od=Math.max(350,Math.min(2200,kam.od*tav/t));tav=t;kerj();return}if(moz<7)return;
+  if(kam.felul){kam.oy-=dx*.35;kam.op=Math.max(12,Math.min(89,kam.op+dy*.3))}else{kam.yaw-=dx*.22;kam.pitch=Math.max(-80,Math.min(80,kam.pitch+dy*.2))}kerj()});
+ const fel=e=>{if(!uj.has(e.pointerId))return;uj.delete(e.pointerId);if(e.type==='pointerup'&&moz<7&&!uj.size)koppint(e.clientX,e.clientY)};vaszon.addEventListener('pointerup',fel);vaszon.addEventListener('pointercancel',fel);
+ vaszon.addEventListener('wheel',e=>{e.preventDefault();if(kam.felul)kam.od=Math.max(350,Math.min(2200,kam.od*Math.exp(e.deltaY*.001)));else{const y=kam.yaw*Math.PI/180,v=-Math.sign(e.deltaY)*18;if(szabad(kam.x+Math.sin(y)*v,kam.y))kam.x+=Math.sin(y)*v;if(szabad(kam.x,kam.y-Math.cos(y)*v))kam.y-=Math.cos(y)*v}kerj()},{passive:false});
+ vaszon.addEventListener('webglcontextlost',e=>{e.preventDefault();gl=null;texek.clear();regiek=[];halok=[]});vaszon.addEventListener('webglcontextrestored',()=>{if(glIndit())piszkos()});
+ const J=$('v3bot'),g=J.firstElementChild,be=e=>{const r=J.getBoundingClientRect(),R=r.width/2;let x=(e.clientX-r.left-R)/R,y=(e.clientY-r.top-R)/R;const l=Math.hypot(x,y);if(l>1){x/=l;y/=l}bot.x=x;bot.y=y;g.style.transform='translate('+x*30+'px,'+y*30+'px)';kerj()},ki=()=>{bot.x=bot.y=0;g.style.transform=''};let bf=false;J.addEventListener('pointerdown',e=>{bf=true;J.setPointerCapture(e.pointerId);be(e)});J.addEventListener('pointermove',e=>{if(bf)be(e)});J.addEventListener('pointerup',()=>{bf=false;ki()});J.addEventListener('pointercancel',()=>{bf=false;ki()});
+ const KEY={w:'w',arrowup:'w',s:'s',arrowdown:'s',a:'a',arrowleft:'q',d:'d',arrowright:'e',q:'q',e:'e',shift:'shift'};
+ window.addEventListener('keydown',e=>{if(!nyitva)return;if(e.target.closest&&e.target.closest('input,select,textarea,dialog'))return;e.stopPropagation();const k=e.key.toLowerCase();if((e.ctrlKey||e.metaKey)&&k==='z'){e.preventDefault();vissza();return}if(k==='escape'){if(rak){rak=null;elso=null;uzenet='';panel(true)}return}if(KEY[k]&&!e.ctrlKey&&!e.metaKey){gomb[KEY[k]]=1;if(k.indexOf('arrow')===0)e.preventDefault();kerj()}},true);
+ window.addEventListener('keyup',e=>{const k=KEY[e.key.toLowerCase()];if(k)gomb[k]=0},true);window.addEventListener('blur',()=>{for(const k in gomb)gomb[k]=0});window.addEventListener('resize',kerj);if(window.ResizeObserver){const ro=new ResizeObserver(kerj);ro.observe($('v3s'))}}
+function ugras(i){const h=HELY[i];kam.felul=false;kam.szem=165;kam.x=h[0];kam.y=h[1];kam.yaw=h[2];kam.pitch=h[3];panel(true);kerj()}
+function kattint(e){const b=e.target.closest('button');if(!b)return;const s=b.dataset;if(s.k){(ful==='eloszoba'?ELO:KON).kattint(s);return}if(s.b){butorMozdit(s.b);return}
+ if(s.e!==undefined){egesz=s.e==='1';panel(true);return}
+ if(s.t){const d=stilus(kivalasztott);if(s.t==='kep'){const m=[...B.S.mintak.entries()][0];if(!m){uzenet='Tölts fel egy fotót a burkolatról a „+ Kép feltöltése” gombbal.';panel(true);const f=$('v3f');if(f)f.scrollIntoView({block:'nearest'});return}modosit({t:'kep',kep:m[0],w:m[1].w,h:m[1].h,f:2,g:'#9a9184',e:0})}
+  else modosit(s.t==='szin'?{t:'szin',c:d.c||'#e9e6df'}:s.t==='fa'?{t:'fa',c:'#c49a6c',w:15,h:120}:{t:'lap',c:d.t==='fa'||!d.c?'#e6e2dc':d.c,w:60,h:60,m:'sima',f:2,g:'#9a9184',e:0});panel(true);return}
+ if(s.c){modosit({c:s.c});panel(true);return}
+ if(s.m){const m=B.S.mintak.get(s.m);if(!kivalasztott){uzenet='Előbb koppints arra a falra vagy padlóra, ahová ezt szeretnéd.';panel(true);return}modosit({t:'kep',kep:s.m,w:m.w,h:m.h,f:2,g:'#9a9184',e:0});panel(true);return}
+ if(s.mx){const hol=[...B.S.feluletek.values()].filter(f=>f.def&&f.def.t==='kep'&&f.def.kep===s.mx).length;B.ask('Minta törlése',[{type:'msg',l:hol?'Ez a minta '+hol+' felületen használatban van; ott szürke lap marad a helyén.':'A minta törlődik a listából.'}],'Törlés').then(o=>{if(o)ment('mintak',s.mx,null);panel(true)});return}
+ if(s.l){if(s.l==='korben'){const r=kam.felul?0:Math.max(0,roomAt(kam.x,kam.y));ujLed(mix({t:'korben',szoba:r},LALAP.korben));return}rak=rak===s.l?null:s.l;elso=null;uzenet=rak?(rak==='szalag'?'Koppints a képen a szalag egyik végére (fal, plafon, szekrény, bútor).':rak==='fali'?'Koppints a falra, ahová a lámpa kerül.':'Koppints a mennyezetre, ahová kerüljön.'):'';if(kam.felul&&rak&&rak!=='szalag'&&rak!=='fali')uzenet='Koppints a padlón arra a pontra, ami fölé kerüljön.';panel(true);return}
+ if(s.lk){kivLed=s.lk;villan=.8;panel(true);kerj();return}
+ const a=s.a;if(a==='alap'){const k=[kivalasztott];if(egesz&&/^fal-/.test(kivalasztott)){const r=kivalasztott.split('-')[1];ROOMS[r].p.forEach((_,i)=>['','-also'].forEach(v=>k.push('fal-'+r+'-'+i+v)))}mentTobb([...new Set(k)].filter(q=>B.S.feluletek.has(docId(q))).map(q=>['feluletek',docId(q),null]));panel(true)}
+ if(a==='ki')modosit({ki:stilus(kivalasztott).ki?0:1});if(a==='ajto'){zart[kivH.ajto]=!zart[kivH.ajto];piszkos()}
+ if(a==='ltor'){const id=kivLed;kivLed='';ment('ledek',id,null)}if(a==='lmas'){const l=mix(B.S.ledek.get(kivLed));if(l.t==='korben')l.z=Math.max(5,l.z-40);else{const r=ROOMS[l.szoba].p,j=B.inPoly(l.x+60,l.y,r)?[60,0]:[0,B.inPoly(l.x,l.y+60,r)?60:-60];l.x+=j[0];l.y+=j[1];if(l.x2!==undefined){l.x2+=j[0];l.y2+=j[1]}}const id='l-'+B.uid();kivLed=id;ment('ledek',id,l)}
+ panel(true)}
+function valtozas(e){const t=e.target;if(t.id==='v3f'){if(t.files[0])kepBe(t.files[0]);t.value='';return}const v=t.dataset.v;if(!v)return;let x=t.value;if(t.type==='number'){x=parseFloat(String(x).replace(',','.'));if(!isFinite(x)){panel(true);return}if(t.min!=='')x=Math.max(+t.min,x);if(t.max!=='')x=Math.min(+t.max,x)}
+ if(ful==='felulet'){const o={};o[v]=v==='e'?+x:x;modosit(o)}
+ else{const l=mix(B.S.ledek.get(kivLed));if(v==='k'){if(x==='szin')l.szin='#ff7a3c';else{delete l.szin;l.k=+x}}else if(v==='lszin')l.szin=x;else if(v==='pm')l.m=x;else l[v]=x;if((v==='x'||v==='y')){const r=roomAt(l.x,l.y);if(r<0){uzenet='Az a pont a falban vagy a lakáson kívül lenne.';panel(true);return}l.szoba=r}uzenet='';ment('ledek',kivLed,l)}
+ panel(true)}
+function nyit(){if(!vaszon)felepit();let jo=false;try{jo=glIndit()}catch(e){console.error(e)}if(!jo){B.setStatus('Ezen az eszközön nem indul el a 3D (WebGL hiányzik)','warn');return}nyitva=true;$('v3').classList.add('nyit');document.body.style.overflow='hidden';if(window.innerWidth<=900&&!kivalasztott){$('v3p').classList.add('zart');$('v3z').textContent='▴'}piszkos();panel(true)}
+function zar(){nyitva=false;$('v3').classList.remove('nyit');document.body.style.overflow='';B.render()}
+window.L3={nyit,konyha:()=>{ful='konyha';nyit();KON.odaall('be')},eloszoba:()=>{ful='eloszoba';nyit();ELO.odaall('be')},KON,ELO,fix2d,valtozott:()=>{fix2=null;if(nyitva)piszkos()},_proba:{epit,halok:()=>halok,kam,kamera,latszik,talalat,festMinta,stilus,setMod:m=>{mod=m},lux:()=>lux,szabad,ROOMS,forrasok,HELY,homog,foszin,pFelulet,pLed,ujLed,felepit,kattint,valasz:k=>{kivalasztott=k;kivCimke=k},hossz,ledek}};
+B.render();
+})();
