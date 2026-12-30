@@ -260,7 +260,7 @@ const builtins=[
  G('mosogep','Mosógép',60,60,'washer','Fürdő',60),G('zuhany','Zuhanytálca 90×90',90,90,'shower','Fürdő'),G('mosdo','Mosdó',60,45,'sink','Fürdő',60),G('wc','WC-csésze',38,65,'toilet','Fürdő',60),
  G('szonyeg','Szőnyeg 160×230',230,160,'rug','Egyéb'),G('noveny','Növény Ø40',40,40,'round','Egyéb'),G('doboz','Doboz (saját méretre írd át)',60,40,'box','Egyéb')
 ];
-const KINDS={box:'Egyszerű doboz',bed:'Ágy',sofa:'Kanapé, fotel',wardrobe:'Szekrény (ajtós)',drawers:'Fiókos / komód',shelf:'Polc',table:'Asztal',round:'Kerek',chair:'Szék',appl:'Gép (hűtő, mosogatógép)',hob:'Tűzhely',sink:'Mosogató, mosdó',washer:'Mosógép',shower:'Zuhany',toilet:'WC',rug:'Szőnyeg (alatta lehet bútor)',ldesk:'L alakú asztal'};
+const KINDS={box:'Egyszerű doboz',bed:'Ágy',sofa:'Kanapé, fotel',wardrobe:'Szekrény (ajtós)',drawers:'Fiókos / komód',shelf:'Polc',table:'Asztal',round:'Kerek',chair:'Szék',appl:'Gép (hűtő, mosogatógép)',hob:'Tűzhely',sink:'Mosogató, mosdó',washer:'Mosógép',shower:'Zuhany',toilet:'WC',rug:'Szőnyeg (alatta lehet bútor)',ldesk:'L alakú asztal',tv:'TV a falon',gardrob:'Gardrób, plafonig',konyvespolc:'Könyvespolc könyvekkel',falipolc:'Fali polcok',felsoszekr:'Felső szekrény',csukott:'Összecsukott asztal',csukszek:'Összecsukott székek',szarito:'Ruhaszárító'};
 const notch=(it,c,lx,ly)=>c.kind==='ldesk'&&(it.flip?-lx:lx)>-c.w/2+(c.aw||40)&&ly>-c.d/2+(c.ad||60);
 const lPath=c=>{const w=c.w/2,d=c.d/2,a=c.aw||40,b=c.ad||60;return `M${-w} ${-d}H${w}V${-d+b}H${-w+a}V${d}H${-w}Z`};
 
@@ -294,6 +294,9 @@ function redoF(){const h=redo.pop();if(!h)return;hist.push(h);apply(h.id,h.after
 
 const catOf=it=>S.cat.get(it.cat)||builtins.find(b=>b.id===it.cat)||it.snap||{name:'?',w:50,d:50,kind:'box'};
 const allCat=()=>builtins.concat([...S.cat.entries()].map(([id,c])=>({...c,id})));
+// a nappali (n…) és a háló (h…) választott elrendezése; a valt nélküli bútor mindig látszik
+const valaszt=r=>S.feluletek.get(S.plan+'__szoba-'+r)?.def?.v||'';
+const lat=it=>it.plan===S.plan&&(!it.valt||it.valt===valaszt(it.valt[0]==='n'?0:1));
 const planName=id=>S.plans.get(id)?.name||(id==='k4'?'A lakásunk':'Névtelen változat');
 const planIds=()=>{const s=new Set(['k4',...S.plans.keys()]);for(const it of S.items.values())s.add(it.plan);return [...s]};
 
@@ -312,7 +315,8 @@ function samples(w,y0,y1){const pts=[],nx=Math.max(2,Math.ceil(w/10)),ny=Math.ma
 const fix2=()=>window.L3?window.L3.fix2d():{svg:'',tomor:[]};
 function problems(it,list){
  const c=catOf(it),out=[];if(c.kind==='rug')return out;
- const others=list.filter(o=>o!==it&&catOf(o).kind!=='rug');
+ const mag=q=>[q.z||0,(q.z||0)+(q.h||80)],asztalSzek=(a,b)=>a.kind==='chair'&&/^(table|ldesk|round)$/.test(b.kind),egyutt=o=>{const q=catOf(o),a=mag(c),b=mag(q);return (c.z||q.z)&&(a[1]<=b[0]||b[1]<=a[0])||asztalSzek(c,q)||asztalSzek(q,c)};
+ const others=list.filter(o=>o!==it&&catOf(o).kind!=='rug'&&!egyutt(o));
  const fx=fix2().tomor,fixh=new Set();let wall=0,door=0,rad=0,hit=new Set(),cw=0,ch=new Set();
  for(const [lx,ly] of samples(c.w,-c.d/2,c.d/2)){if(c.kind==='round'&&(lx/(c.w/2))**2+(ly/(c.d/2))**2>1)continue;if(notch(it,c,lx,ly))continue;const [x,y]=world(it,lx,ly);if(!onFloor(x,y))wall++;else if(inDoor(x,y))door++;if(rads.some(q=>inR(x,y,q))||pipes.some(q=>inR(x,y,q)))rad++;for(const f of fx)if(inR(x,y,f.r))fixh.add(f.n);for(const o of others)if(inItem(o,x,y))hit.add(catOf(o).name)}
  if(c.clr>0&&S.showClr!==false)for(const [lx,ly] of samples(c.w,c.d/2,c.d/2+c.clr)){const [x,y]=world(it,lx,ly);if(!onFloor(x,y)||fx.some(f=>inR(x,y,f.r)))cw++;for(const o of others)if(inItem(o,x,y))ch.add(catOf(o).name)}
@@ -374,7 +378,7 @@ function itemSvg(id,it,probs){const c=catOf(it),w=c.w,d=c.d,cls=probs.some(p=>p[
 
 let probCache=new Map();
 function render(){
- const list=[...S.items.entries()].filter(([,it])=>it.plan===S.plan);
+ const list=[...S.items.entries()].filter(([,it])=>lat(it));
  const objs=list.map(([,it])=>it);probCache=new Map();
  list.forEach(([id,it])=>probCache.set(id,problems(it,objs)));
  list.sort((a,b)=>(catOf(a[1]).kind==='rug'?0:1)-(catOf(b[1]).kind==='rug'?0:1));
@@ -401,7 +405,7 @@ function renderCat(){const q=S.q.toLowerCase();
  arr.sort((a,b)=>(a.builtin?1:0)-(b.builtin?1:0));
  $('clist').innerHTML=arr.length?arr.map(c=>{const col=/^#[0-9a-f]{6}$/i.test(c.color||'')?c.color:(COL[c.cat]||'#e6e1d6'),url=safeUrl(c.url),r=c.w/c.d;
   return `<li><div class="sw" style="background:${col};width:${Math.round(r>1?30:30*r)}px;height:${Math.round(r>1?30/r:30)}px;justify-self:center;${c.kind==='round'?'border-radius:50%':''}"></div><div class="nm" data-add="${esc(c.id)}" role="button" tabindex="0"><b>${esc(c.name)}</b><span>${c.w}×${c.d} cm${c.h?' × '+esc(c.h):''}${c.price?' · '+Number(c.price).toLocaleString('hu-HU')+' Ft':''}${c.builtin?'':' · '+esc(c.cat||'saját')}</span></div><div class="act">${url?`<a class="lk" href="${esc(url)}" target="_blank" rel="noopener" title="Termékoldal">↗</a>`:''}${c.builtin?'':`<button data-edit="${esc(c.id)}" title="Szerkesztés">✎</button>`}</div></li>`}).join(''):'<li class="small" style="display:block">Nincs találat. Vegyél fel saját bútort a fenti gombbal.</li>'}
-function renderList(){const list=[...S.items.values()].filter(it=>it.plan===S.plan),g=new Map();
+function renderList(){const list=[...S.items.values()].filter(lat),g=new Map();
  list.forEach(it=>{const c=catOf(it),k=it.cat;const e=g.get(k)||{c,n:0};e.n++;g.set(k,e)});
  if(!g.size){$('plist').innerHTML='<p class="small">Itt még nincs lerakott bútor. A „Bútorok” fülön koppints egyre.</p>';return}
  let sum=0,hasP=false;const rows=[...g.values()].sort((a,b)=>a.c.name.localeCompare(b.c.name,'hu')).map(({c,n})=>{const url=safeUrl(c.url);if(c.price){sum+=c.price*n;hasP=true}
@@ -435,6 +439,7 @@ async function editCat(id,itemId){const bi=id&&builtins.find(b=>b.id===id);
  const data={name:o.name,w:Math.round(o.w),d:Math.round(o.d),kind:o.kind,cat:o.cat,clr:Math.max(0,Math.round(o.clr||0)),color:o.color};
  if(o.kind==='ldesk'){data.aw=Math.round(Math.min(o.aw||40,data.w-10));data.ad=Math.round(Math.min(o.ad||60,data.d-10))}
  if(o.h)data.h=Math.round(o.h);if(safeUrl(o.url))data.url=o.url;if(o.price)data.price=Math.round(o.price);if(o.note)data.note=o.note;
+ if(o.kind===c.kind)for(const k of EXTRA)if(k!=='h'&&c[k])data[k]=c[k];
  const nid=id||'c-'+uid();put('catalog',nid,data);renderCat();
  if(itemId&&!id){const it=S.items.get(itemId);if(it){change(itemId,{...it,cat:nid,snap:snapshotOf(data)});S.sel=itemId}}
  else if(id)for(const [iid,it] of S.items)if(it.cat===id)put('items',iid,{...it,snap:snapshotOf(data)});
@@ -460,9 +465,10 @@ $('gen').addEventListener('submit',e=>{e.preventDefault();const w=gn('w'),d=gn('
 genPreview();
 
 /* ---------- Műveletek ---------- */
-function snapshotOf(c){const o={name:c.name,w:c.w,d:c.d,kind:c.kind,cat:c.cat,clr:c.clr||0,color:c.color||''};if(c.kind==='ldesk'){o.aw=c.aw||40;o.ad=c.ad||60}return o}
+const EXTRA=['h','z','fej','kar','polcok','belso','vak','ny'];
+function snapshotOf(c){const o={name:c.name,w:c.w,d:c.d,kind:c.kind,cat:c.cat,clr:c.clr||0,color:c.color||''};if(c.kind==='ldesk'){o.aw=c.aw||40;o.ad=c.ad||60}for(const k of EXTRA)if(c[k])o[k]=c[k];return o}
 function addItem(cid){const c=allCat().find(x=>x.id===cid);if(!c)return;const id='i-'+uid();
- const cx=Math.round(vb.x+vb.w/2),cy=Math.round(vb.y+vb.h/2),objs=[...S.items.values()].filter(o=>o.plan===S.plan);
+ const cx=Math.round(vb.x+vb.w/2),cy=Math.round(vb.y+vb.h/2),objs=[...S.items.values()].filter(lat);
  let pos=[cx,cy];search:for(let r=0;r<=700;r+=20){const n=r?Math.ceil(2*Math.PI*r/20):1;for(let i=0;i<n;i++){const x=Math.round((cx+r*Math.cos(2*Math.PI*i/n))/5)*5,y=Math.round((cy+r*Math.sin(2*Math.PI*i/n))/5)*5;
   const t={plan:S.plan,cat:cid,x,y,r:0,snap:snapshotOf(c)};if(!problems(t,objs.concat(t)).length){pos=[x,y];break search}}}
  change(id,{plan:S.plan,cat:cid,x:pos[0],y:pos[1],r:0,snap:snapshotOf(c)});S.sel=id;render();
@@ -535,7 +541,7 @@ $('bPlanDel').onclick=async()=>{const n=[...S.items.values()].filter(it=>it.plan
  if(!await ask('Változat törlése',[{type:'msg',l:`„${esc(planName(S.plan))}” és benne ${n} bútor törlődik. Ezt nem lehet visszavonni.`}],'Törlés'))return;
  for(const [id,it] of [...S.items.entries()])if(it.plan===S.plan)del('items',id);for(const k of ['feluletek','ledek'])for(const [id,f] of [...S[k].entries()])if(f.plan===S.plan)del(k,id);if(S.plans.has(S.plan))del('plans',S.plan);S.plan='k4';ir(LS+'-plan','k4');hist=[];redo=[];render()};
 const copy=async(t,ok)=>{try{await navigator.clipboard.writeText(t);setStatus(ok,'ok')}catch(e){$('imp').value=t;setStatus('Nem sikerült másolni — a szöveg az Adatok fülön van','warn')}};
-$('bCopyList').onclick=()=>{const list=[...S.items.values()].filter(it=>it.plan===S.plan),m=new Map();list.forEach(it=>{const c=catOf(it);const e=m.get(it.cat)||{c,n:0};e.n++;m.set(it.cat,e)});
+$('bCopyList').onclick=()=>{const list=[...S.items.values()].filter(lat),m=new Map();list.forEach(it=>{const c=catOf(it);const e=m.get(it.cat)||{c,n:0};e.n++;m.set(it.cat,e)});
  copy(planName(S.plan)+'\n'+[...m.values()].map(({c,n})=>`- ${n} db ${c.name} (${c.w}×${c.d} cm)${c.url?' '+c.url:''}`).join('\n'),'Lista a vágólapon')};
 $('bExport').onclick=()=>copy(JSON.stringify({...obj3(),v:1,cat:Object.fromEntries(S.cat),items:Object.fromEntries(S.items),plans:Object.fromEntries(S.plans)}),'Mentés a vágólapon');
 $('bImport').onclick=()=>{let o;try{o=JSON.parse($('imp').value)}catch(e){$('dmsg').textContent='Ez nem érvényes mentés.';return}
@@ -574,13 +580,14 @@ function kapcs(){if(!KULCS||!window.EventSource||forras&&forras.readyState!==2)r
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)kapcs()});addEventListener('online',kapcs);
 loadLocal();if(!planIds().includes(S.plan))S.plan='k4';
 fit();renderCats();renderCat();render();allapot();kapcs();
-window.BER={gond:id=>{const l=[...S.items.values()].filter(q=>q.plan===S.plan),it=S.items.get(id);return it?problems(it,l):[]},S,rooms,openings,doors,wins,rads,pipes,builtins,COL,catOf,inPoly,put,del,uid,esc,ask,render,setStatus};
+window.BER={valaszt,lat,gond:id=>{const l=[...S.items.values()].filter(lat),it=S.items.get(id);return it?problems(it,l):[]},S,rooms,openings,doors,wins,rads,pipes,builtins,COL,catOf,inPoly,put,del,uid,esc,ask,render,setStatus};
 $('b3k').onclick=()=>window.L3.konyha();$('b3e').onclick=()=>window.L3.eloszoba();
 $('b3d').onclick=()=>window.L3?window.L3.nyit():setStatus('A 3D-nézet nem töltődött be','warn');
 }
 </script>
-<script src="konyha3d.js?v=2"></script>
-<script src="eloszoba3d.js?v=2"></script>
-<script src="lakas3d.js?v=2"></script>
+<script src="konyha3d.js?v=3"></script>
+<script src="eloszoba3d.js?v=3"></script>
+<script src="szobak3d.js?v=3"></script>
+<script src="lakas3d.js?v=3"></script>
 </body>
 </html>
