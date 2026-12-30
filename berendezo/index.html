@@ -260,7 +260,7 @@ const builtins=[
  G('mosogep','Mosógép',60,60,'washer','Fürdő',60),G('zuhany','Zuhanytálca 90×90',90,90,'shower','Fürdő'),G('mosdo','Mosdó',60,45,'sink','Fürdő',60),G('wc','WC-csésze',38,65,'toilet','Fürdő',60),
  G('szonyeg','Szőnyeg 160×230',230,160,'rug','Egyéb'),G('noveny','Növény Ø40',40,40,'round','Egyéb'),G('doboz','Doboz (saját méretre írd át)',60,40,'box','Egyéb')
 ];
-const KINDS={box:'Egyszerű doboz',bed:'Ágy',sofa:'Kanapé, fotel',wardrobe:'Szekrény (ajtós)',drawers:'Fiókos / komód',shelf:'Polc',table:'Asztal',round:'Kerek',chair:'Szék',appl:'Gép (hűtő, mosogatógép)',hob:'Tűzhely',sink:'Mosogató, mosdó',washer:'Mosógép',shower:'Zuhany',toilet:'WC',rug:'Szőnyeg (alatta lehet bútor)',ldesk:'L alakú asztal',tv:'TV a falon',gardrob:'Gardrób, plafonig',konyvespolc:'Könyvespolc könyvekkel',falipolc:'Fali polcok',felsoszekr:'Felső szekrény',csukott:'Összecsukott asztal',csukszek:'Összecsukott székek',szarito:'Ruhaszárító'};
+const KINDS={box:'Egyszerű doboz',bed:'Ágy',sofa:'Kanapé, fotel',wardrobe:'Szekrény (ajtós)',drawers:'Fiókos / komód',shelf:'Polc',table:'Asztal',round:'Kerek',chair:'Szék',appl:'Gép (hűtő, mosogatógép)',hob:'Tűzhely',sink:'Mosogató, mosdó',washer:'Mosógép',shower:'Zuhany',toilet:'WC',rug:'Szőnyeg (alatta lehet bútor)',ldesk:'L alakú asztal',tv:'TV a falon',gardrob:'Gardrób, plafonig',konyvespolc:'Könyvespolc könyvekkel',falipolc:'Fali polcok',felsoszekr:'Felső szekrény',csukott:'Összecsukott asztal',csukszek:'Összecsukott székek',szarito:'Ruhaszárító',alacsony:'Alacsony gardrób',tarolofal:'Tárolófal, plafonig',parafa:'Parafa térelválasztó',monitor:'Monitorok',irodaszek:'Irodai szék, fejtámlás',lampa:'Asztali lámpa'};
 const notch=(it,c,lx,ly)=>c.kind==='ldesk'&&(it.flip?-lx:lx)>-c.w/2+(c.aw||40)&&ly>-c.d/2+(c.ad||60);
 const lPath=c=>{const w=c.w/2,d=c.d/2,a=c.aw||40,b=c.ad||60;return `M${-w} ${-d}H${w}V${-d+b}H${-w+a}V${d}H${-w}Z`};
 
@@ -296,7 +296,7 @@ const catOf=it=>S.cat.get(it.cat)||builtins.find(b=>b.id===it.cat)||it.snap||{na
 const allCat=()=>builtins.concat([...S.cat.entries()].map(([id,c])=>({...c,id})));
 // a nappali (n…) és a háló (h…) választott elrendezése; a valt nélküli bútor mindig látszik
 const valaszt=r=>S.feluletek.get(S.plan+'__szoba-'+r)?.def?.v||'';
-const lat=it=>it.plan===S.plan&&(!it.valt||it.valt===valaszt(it.valt[0]==='n'?0:1));
+const lat=it=>it.plan===S.plan&&(!it.valt||it.valt===valaszt({n:0,h:1,d:3}[it.valt[0]]));
 const planName=id=>S.plans.get(id)?.name||(id==='k4'?'A lakásunk':'Névtelen változat');
 const planIds=()=>{const s=new Set(['k4',...S.plans.keys()]);for(const it of S.items.values())s.add(it.plan);return [...s]};
 
@@ -304,8 +304,10 @@ const planIds=()=>{const s=new Set(['k4',...S.plans.keys()]);for(const it of S.i
 const rad=a=>a*Math.PI/180;
 function inPoly(x,y,p){let c=false;for(let i=0,j=p.length-1;i<p.length;j=i++){const [xi,yi]=p[i],[xj,yj]=p[j];if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)c=!c}return c}
 const inR=(x,y,[rx,ry,rw,rh],m=0)=>x>rx-m&&x<rx+rw+m&&y>ry-m&&y<ry+rh+m;
-const mods=()=>S.plans.get(S.plan)?.mods||[];
-const shutDoor=h=>mods().some(m=>m.t==='falaz'&&inR(h[0],h[1],m.r,25));
+// a d1 elrendezésben (dolgozó) a kis szoba és a közlekedő közti gipszkarton fal nincs meg
+const GIPSZ={t:'bont',r:[300,455.5,217,37]};
+const mods=()=>{const m=S.plans.get(S.plan)?.mods||[];return valaszt(3)==='d1'?m.concat(GIPSZ):m};
+const shutDoor=h=>mods().some(m=>(m.t==='falaz'||m===GIPSZ)&&inR(h[0],h[1],m.r,25));
 const onFloor=(x,y)=>{const ms=mods();if(ms.some(m=>m.t==='falaz'&&inR(x,y,m.r)))return false;return floors.some(p=>inPoly(x,y,p))||ms.some(m=>m.t==='bont'&&inR(x,y,m.r))};
 const inDoor=(x,y)=>doors.some(([h,c,o])=>{if(shutDoor(h))return false;const dx=x-h[0],dy=y-h[1],r=Math.hypot(c[0]-h[0],c[1]-h[1]);return Math.hypot(dx,dy)<r&&dx*(c[0]-h[0])+dy*(c[1]-h[1])>0&&dx*(o[0]-h[0])+dy*(o[1]-h[1])>0});
 function local(it,x,y){const a=rad(it.r||0),dx=x-it.x,dy=y-it.y;return [dx*Math.cos(a)+dy*Math.sin(a),-dx*Math.sin(a)+dy*Math.cos(a)]}
@@ -315,7 +317,7 @@ function samples(w,y0,y1){const pts=[],nx=Math.max(2,Math.ceil(w/10)),ny=Math.ma
 const fix2=()=>window.L3?window.L3.fix2d():{svg:'',tomor:[]};
 function problems(it,list){
  const c=catOf(it),out=[];if(c.kind==='rug')return out;
- const mag=q=>[q.z||0,(q.z||0)+(q.h||80)],asztalSzek=(a,b)=>a.kind==='chair'&&/^(table|ldesk|round)$/.test(b.kind),egyutt=o=>{const q=catOf(o),a=mag(c),b=mag(q);return (c.z||q.z)&&(a[1]<=b[0]||b[1]<=a[0])||asztalSzek(c,q)||asztalSzek(q,c)};
+ const mag=q=>[q.z||0,(q.z||0)+(q.h||80)],asztalSzek=(a,b)=>/^(chair|irodaszek)$/.test(a.kind)&&/^(table|ldesk|round)$/.test(b.kind),egyutt=o=>{const q=catOf(o),a=mag(c),b=mag(q);return (c.z||q.z)&&(a[1]<=b[0]||b[1]<=a[0])||asztalSzek(c,q)||asztalSzek(q,c)};
  const others=list.filter(o=>o!==it&&catOf(o).kind!=='rug'&&!egyutt(o));
  const fx=fix2().tomor,fixh=new Set();let wall=0,door=0,rad=0,hit=new Set(),cw=0,ch=new Set();
  for(const [lx,ly] of samples(c.w,-c.d/2,c.d/2)){if(c.kind==='round'&&(lx/(c.w/2))**2+(ly/(c.d/2))**2>1)continue;if(notch(it,c,lx,ly))continue;const [x,y]=world(it,lx,ly);if(!onFloor(x,y))wall++;else if(inDoor(x,y))door++;if(rads.some(q=>inR(x,y,q))||pipes.some(q=>inR(x,y,q)))rad++;for(const f of fx)if(inR(x,y,f.r))fixh.add(f.n);for(const o of others)if(inItem(o,x,y))hit.add(catOf(o).name)}
@@ -465,7 +467,7 @@ $('gen').addEventListener('submit',e=>{e.preventDefault();const w=gn('w'),d=gn('
 genPreview();
 
 /* ---------- Műveletek ---------- */
-const EXTRA=['h','z','fej','kar','polcok','belso','vak','ny'];
+const EXTRA=['h','z','fej','kar','polcok','belso','vak','ny','nov'];
 function snapshotOf(c){const o={name:c.name,w:c.w,d:c.d,kind:c.kind,cat:c.cat,clr:c.clr||0,color:c.color||''};if(c.kind==='ldesk'){o.aw=c.aw||40;o.ad=c.ad||60}for(const k of EXTRA)if(c[k])o[k]=c[k];return o}
 function addItem(cid){const c=allCat().find(x=>x.id===cid);if(!c)return;const id='i-'+uid();
  const cx=Math.round(vb.x+vb.w/2),cy=Math.round(vb.y+vb.h/2),objs=[...S.items.values()].filter(lat);
@@ -585,9 +587,9 @@ $('b3k').onclick=()=>window.L3.konyha();$('b3e').onclick=()=>window.L3.eloszoba(
 $('b3d').onclick=()=>window.L3?window.L3.nyit():setStatus('A 3D-nézet nem töltődött be','warn');
 }
 </script>
-<script src="konyha3d.js?v=3"></script>
-<script src="eloszoba3d.js?v=3"></script>
-<script src="szobak3d.js?v=3"></script>
-<script src="lakas3d.js?v=3"></script>
+<script src="konyha3d.js?v=4"></script>
+<script src="eloszoba3d.js?v=4"></script>
+<script src="szobak3d.js?v=4"></script>
+<script src="lakas3d.js?v=4"></script>
 </body>
 </html>

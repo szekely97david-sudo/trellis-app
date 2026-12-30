@@ -14,6 +14,9 @@ const ROOMS=src.map((p,i)=>({n:NEV[i],i,zf:i===6||i===7?6.5:0,g:i===5?4:i,p:i===
 // magasság: a bejárati, a fürdő- és a WC-ajtó mért, a többi 200 feltevés
 const NYIL=[['Konyhabejárat',200],['Folyosó – közlekedő',200],['Nappaliajtó',200],['Nappali – háló',200],['Háló – közlekedő',200],['Kis szoba ajtaja',200],['Fürdőajtó',198],['WC-ajtó',196],['Bejárati ajtó',210]]
  .map((a,i)=>({n:a[0],h:a[1]+(i===6||i===7?6.5:0),i,zf:i===6||i===7?6.5:0,p:B.openings[i]}));
+/* A d1 elrendezésben (dolgozó) nincs gipszkarton fal: a két helyiség közös határig ér, a fény is közös */
+const egyben=()=>B.valaszt(3)==='d1',KULON=[ROOMS[2].p,ROOMS[3].p],EGYBEN=[[[300,359],[517,359],[517,458],[300,489.5]],[[300,489.5],[517,458],[517,702],[300,702]]];
+function falBont(){const e=egyben(),p=e?EGYBEN:KULON;ROOMS[2].p=p[0];ROOMS[3].p=p[1];ROOMS[2].g=e?3:2}
 const LAPOK=[8,2,3,4,5,6,7];// B.doors sorrendje -> nyílás
 const ABL=[[89,154,1,.6],[89,154,1,.6],[87,157,0],[90,156,0]].map((a,i)=>({z0:a[0],z1:a[0]+a[1],ket:a[2],r:B.wins[i]}));
 const SZEKR=[741,0,56,170];
@@ -46,8 +49,10 @@ const DEF={
  'fal-8-0':lap('#e6e2dc',60,30,'sima','#c2bbb0',2),'fal-8-1':lap('#99938f',60,40,'granit','#847e7a',1),'fal-8-2':MOZ,'fal-8-3':mix(sz('#eeeef0'),{ah:125}),'fal-8-3-also':MOZ,
  'plafon':sz('#f0efec'),'tok':sz('#ded2b9'),'ablak':sz('#f3f3f1'),'kuszob':sz('#a99a80'),
  'ajto-0':sz('#54151d'),'ajto-1':sz('#d5e0d8'),'ajto':sz('#e5dbc8')};
+// a dolgozó látványtervének burkolatai; amit a pár maga színez át, az marad
+const UJDEF={'padlo-2':{t:'fa',c:'#cfb18a',w:15,h:120},'padlo-3':{t:'fa',c:'#cfb18a',w:15,h:120},'csik-2':{t:'szin',c:'#cfb18a',ki:1},'csik-3':{t:'szin',c:'#cfb18a',ki:1},'pmezo-3':{t:'szin',c:'#f3f0ea',ki:1},'plafon-2':sz('#f3f0ea'),'plafon-3':sz('#f3f0ea'),'fal-2':sz('#efe6d9'),'fal-3':sz('#efe6d9')};
 const parentKeys=k=>{const o=[k],m=k.match(/^(fal-\d)-\d(-also)?$/);if(m)o.push(m[1]+(m[2]||''));if(/^plafon-/.test(k))o.push('plafon');if(/^ajto-/.test(k))o.push('ajto');return o};
-const alap=k=>{k=k.split('@')[0];const kd=KON.alap(k)||ELO.alap(k);if(kd)return kd;for(const q of parentKeys(k))if(DEF[q])return DEF[q];return /also$/.test(k)?lap('#e8e4dc',20,20):sz('#e9e6df')};
+const alap=k=>{k=k.split('@')[0];const kd=KON.alap(k)||ELO.alap(k);if(kd)return kd;if(egyben())for(const q of parentKeys(k))if(UJDEF[q])return UJDEF[q];for(const q of parentKeys(k))if(DEF[q])return DEF[q];return /also$/.test(k)?lap('#e8e4dc',20,20):sz('#e9e6df')};
 const plan=()=>B.S.plan,docId=k=>plan()+'__'+k;
 const stilus=k=>{const d=B.S.feluletek.get(docId(k));if(d&&d.def)return d.def;return k.indexOf('@')>0?stilus(k.split('@')[0]):alap(k)};
 
@@ -151,7 +156,7 @@ function nyilasok(){const ku=halo('kuszob','Küszöbök',4,null,{szobak:[]});
   if(q<0){h.szobak.push([h.pos.length/3,r]);lapos(h,[a[0],a[1],z0],U,[0,0,1],L,z1-z0,[-ki[0],-ki[1],0],0,0,null,40,-1)}
   else if(ROOMS[q].zf<z0){ku.szobak.push([ku.pos.length/3,q]);lapos(ku,[a[0],a[1],ROOMS[q].zf],U,[0,0,1],L,z0-ROOMS[q].zf,ki,0,0)}});
  const falazott=o=>{const c=[0,1].map(k=>o.p.reduce((s,q)=>s+q[k],0)/o.p.length);return mods().some(m=>m.t==='falaz'&&inR(c[0],c[1],m.r))};
- for(const o of NYIL){if(falazott(o))continue;const c=[0,1].map(k=>o.p.reduce((s,q)=>s+q[k],0)/o.p.length);let r=[2,2,0,0,1,3,6,7,4][o.i];if(o.i===0)r=8;
+ for(const o of NYIL){if(falazott(o)||o.i===5&&egyben())continue;const c=[0,1].map(k=>o.p.reduce((s,q)=>s+q[k],0)/o.p.length);let r=[2,2,0,0,1,3,6,7,4][o.i];if(o.i===0)r=8;
   ku.szobak.push([ku.pos.length/3,r]);sokszog(ku,o.p,o.zf+.05,true,c[0],c[1]);tokH.szobak.push([tokH.pos.length/3,r]);sokszog(tokH,o.p,o.h,false,0,0);el(o.p,o.zf,o.h,tokH,r)}
  mods().filter(m=>m.t==='bont').forEach(m=>{const p=[[m.r[0],m.r[1]],[m.r[0]+m.r[2],m.r[1]],[m.r[0]+m.r[2],m.r[1]+m.r[3]],[m.r[0],m.r[1]+m.r[3]]];ku.szobak.push([ku.pos.length/3,8]);sokszog(ku,p,.05,true,0,0)})}
 function ablakok(){const h=halo('ablak','Ablakok, párkányok',0,null,{szobak:[]}),rs=[0,1,3,8];
@@ -162,7 +167,7 @@ function ablakok(){const h=halo('ablak','Ablakok, párkányok',0,null,{szobak:[]
   k(L/2,w.z0,L,7);k(L/2,w.z1-7,L,7);k(3.5,w.z0,7,mz);k(L-3.5,w.z0,7,mz);if(w.ket)k(L*(1-w.ket*.38),w.z0,12,mz);
   if(fg)doboz(h,r[0]+r[2]+3,r[1]+L/2,w.z0-3,10,L,3);else doboz(h,r[0]+L/2,r[1]-3,w.z0-3,L,10,3)})}
 const zart={0:1,5:1,6:1};// ajtólapok állapota ezen az eszközön; induláskor a bejárati, a fürdő- és a WC-ajtó csukva
-function ajtok(){B.doors.forEach((d,i)=>{const o=NYIL[LAPOK[i]];if(mods().some(m=>m.t==='falaz'&&inR(d[0][0],d[0][1],[m.r[0]-25,m.r[1]-25,m.r[2]+50,m.r[3]+50])))return;
+function ajtok(){B.doors.forEach((d,i)=>{const o=NYIL[LAPOK[i]];if(o.i===5&&egyben())return;if(mods().some(m=>m.t==='falaz'&&inR(d[0][0],d[0][1],[m.r[0]-25,m.r[1]-25,m.r[2]+50,m.r[3]+50])))return;
   const a=d[0],b=zart[i]?d[1]:d[2],L=Math.hypot(b[0]-a[0],b[1]-a[1]),sz=Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI,r=[4,0,1,1,2,5,5][i],z=o.zf?ROOMS[5].zf+1:1;
   const h=halo('ajto-'+i,o.n+' – ajtólap',r,null,{ajto:i});doboz(h,(a[0]+b[0])/2,(a[1]+b[1])/2,z,L-1,4,o.h-z-1,null,sz);
   const k=halo('','',r,sz0,{});const kx=a[0]+(b[0]-a[0])*.9,ky=a[1]+(b[1]-a[1])*.9;doboz(k,kx,ky,o.zf+100,12,9,2,'#b9a675',sz)})}
@@ -242,7 +247,7 @@ function forrasok(){const f=ROOMS.map(()=>[]),F=ROOMS.map(()=>[0,0,0]),add=(r,p,
   else if(l.t==='spot')add(r,[l.x,l.y,H-2],[0,0,-1],l.lm,c,5);else if(l.t==='panel')add(r,[l.x,l.y,H-4],[0,0,-1],l.lm,c,1);
   else add(r,[l.x,l.y,l.t==='fali'?l.z:H-(l.le||60)-7],null,l.lm,c,0)}
  // szórt fény: a szoba falairól visszaverődve, az ajtónyílásokon át a szomszédba is
- const ossz=[[8,5],[2,5],[0,4],[0,1],[1,2],[2,3]].map(q=>[ROOMS[q[0]].g,ROOMS[q[1]].g,1.7]),A=ROOMS.map(r=>{const p=r.p;return (2*Math.abs(p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+a[0]*b[1]-a[1]*b[0]},0))/2+sokszKer(p)*H)/1e4});A[4]+=A[5];
+ const ossz=[[8,5],[2,5],[0,4],[0,1],[1,2],[2,3]].map(q=>[ROOMS[q[0]].g,ROOMS[q[1]].g,1.7]),A=ROOMS.map(r=>{const p=r.p;return (2*Math.abs(p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+a[0]*b[1]-a[1]*b[0]},0))/2+sokszKer(p)*H)/1e4});A[4]+=A[5];if(ROOMS[2].g===3)A[3]+=A[2];
  let E=ROOMS.map(()=>[0,0,0]);for(let k=0;k<25;k++)E=E.map((e,r)=>[0,1,2].map(i=>{let sz=.6*F[r][i],nv=A[r]*.4;for(const o of ossz){const m=o[0]===r?o[1]:o[1]===r?o[0]:-1;if(m>=0){sz+=o[2]*E[m][i];nv+=o[2]}}return sz/nv}));
  const min=mod==='nappal'?[26,26,27]:[1.1,1.2,1.7];return {f,E:E.map(e=>e.map((v,i)=>v+min[i]))}}
 function vilagit(){const L=forrasok(),exp=mod==='nappal'?34:120,ls=ROOMS.map(()=>[0,0]);
@@ -258,8 +263,8 @@ function vilagit(){const L=forrasok(),exp=mod==='nappal'?34:120,ls=ROOMS.map(()=
  lux=ls.map(a=>a[1]?a[0]/a[1]:0)}
 
 /* ---------- A teljes jelenet ---------- */
-function epit(){halok=[];tokH=null;const tk=halo('tok','Ajtótokok',4,null,{szobak:[]});tokH=tk;
- for(const r of ROOMS){const p=r.p,x0=Math.min(...p.map(q=>q[0])),y0=Math.min(...p.map(q=>q[1]));
+function epit(){falBont();halok=[];tokH=null;const tk=halo('tok','Ajtótokok',4,null,{szobak:[]});tokH=tk;
+ for(const r of ROOMS){const p=r.p,x0=Math.min(...p.map(q=>q[0])),y0=r.i===3&&egyben()?359:Math.min(...p.map(q=>q[1]));
   sokszog(halo('padlo-'+r.i,r.n+' – padló',r.i,null,{padlo:1}),p,r.zf,true,x0,y0);
   const mz=MEZO[r.i],md=stilus('mezo-'+r.i);if(mz&&!md.ki){const h=halo('mezo-'+r.i,r.n+' – a padló középső mezője',r.i,md,{mezo:1});mz.forEach(q=>lapos(h,[q[0],q[1],r.zf+.15],[1,0,0],[0,1,0],q[2],q[3],[0,0,1],0,0))}
   const cs=CSIK[r.i],cd=stilus('csik-'+r.i);if(cs&&!cd.ki){const h=halo('csik-'+r.i,r.n+' – díszcsík a padlón',r.i,cd,{mezo:1}),l=cs.par||[[cs.r[0],cs.r[1],cs.r[2],cs.v],[cs.r[0],cs.r[1]+cs.r[3]-cs.v,cs.r[2],cs.v],[cs.r[0],cs.r[1],cs.v,cs.r[3]],[cs.r[0]+cs.r[2]-cs.v,cs.r[1],cs.v,cs.r[3]]];l.forEach(q=>lapos(h,[q[0],q[1],r.zf+.22],[1,0,0],[0,1,0],q[2],q[3],[0,0,1],0,0))}
@@ -270,7 +275,7 @@ function epit(){halok=[];tokH=null;const tk=halo('tok','Ajtótokok',4,null,{szob
  halok=halok.filter(h=>h.idx.length);vilagit()}
 function falteto(){const h=halo('','',0,sz('#3a3f47'),{csakfelul:1,feny:1}),xs=new Set([-30,827]),ys=new Set([-30,732]),be=p=>p.forEach(q=>{xs.add(q[0]);ys.add(q[1])});ROOMS.forEach(r=>be(r.p));NYIL.forEach(o=>o.i!==5&&be(o.p));be([[SZEKR[0],SZEKR[1]],[SZEKR[0]+SZEKR[2],SZEKR[1]+SZEKR[3]]]);
  for(let v=300;v<=525;v+=6)xs.add(v);for(let v=455;v<=492;v+=3)ys.add(v);const X=[...xs].sort((a,b)=>a-b),Y=[...ys].sort((a,b)=>a-b);
- for(let i=0;i<X.length-1;i++)for(let j=0;j<Y.length-1;j++){const w=X[i+1]-X[i],d=Y[j+1]-Y[j];if(w<.05||d<.05)continue;const x=X[i]+w/2,y=Y[j]+d/2;if(roomAt(x,y)>=0||inR(x,y,SZEKR)||NYIL.some(o=>B.inPoly(x,y,o.p)))continue;lapos(h,[X[i],Y[j],H],[1,0,0],[0,1,0],w,d,[0,0,1],0,0,null,900)}}
+ for(let i=0;i<X.length-1;i++)for(let j=0;j<Y.length-1;j++){const w=X[i+1]-X[i],d=Y[j+1]-Y[j];if(w<.05||d<.05)continue;const x=X[i]+w/2,y=Y[j]+d/2;if(roomAt(x,y)>=0||inR(x,y,SZEKR)||NYIL.some(o=>!(o.i===5&&egyben())&&B.inPoly(x,y,o.p)))continue;lapos(h,[X[i],Y[j],H],[1,0,0],[0,1,0],w,d,[0,0,1],0,0,null,900)}}
 function kilatas(){const d={t:'kilatas',c:'#bcd3e6'};const k=(r,O,U,n)=>{const h=halo('','',r,d,{csakbent:1,feny:1});h.b=[1,1,3000,-1500];lapos(h,O,U,[0,0,1],3000,1500,n,0,0,null,3000)};
  k(0,[-900,1850,-560],[0,-1,0],[1,0,0]);k(8,[2100,1600,-560],[-1,0,0],[0,-1,0])}
 function festKilatas(){const c=document.createElement('canvas');c.width=c.height=N;const g=c.getContext('2d'),r=rnd(11),ej=mod!=='nappal',q=g.createLinearGradient(0,0,0,N*.62);q.addColorStop(0,ej?'#0c1426':'#7fb0dd');q.addColorStop(1,ej?'#27314a':'#e6eef4');g.fillStyle=q;g.fillRect(0,0,N,N);
@@ -333,7 +338,7 @@ function koppint(x,y){const t=talalat(sugar(x,y));if(!t)return;if(rak){ledRak(t)
  // Bejárás: minden úgy működik, mint az igazi
  if(h.nyit){modul(h).kapcsol(h.nyit);kivB='';panel(true);return}
  if(h.ajto!==undefined){zart[h.ajto]=!zart[h.ajto];kivB='';piszkos();return}
- if(h.butor&&B.catOf(B.S.items.get(h.butor)||{}).kind==='gardrob'){SZ.elo.gard=!SZ.elo.gard;kivB=h.butor;piszkos();panel(true);return}
+ const nyk=h.butor&&{gardrob:'gard',alacsony:'alacs',tarolofal:'tarolo'}[B.catOf(B.S.items.get(h.butor)||{}).kind];if(nyk){SZ.elo[nyk]=!SZ.elo[nyk];kivB=h.butor;piszkos();panel(true);return}
  if(h.butor){uzenet='';kivB=h.butor;villan=.8;$('v3p').classList.remove('zart');zNyil();panel(true);kerj();return}
  if(kivB){kivB='';panel(true)}}
 let uzIdo=0;
@@ -342,10 +347,10 @@ const zNyil=()=>{$('v3z').textContent=$('v3p').classList.contains('zart')?'▴':
 const nyitottak=new Set();
 const res=(d,c,h)=>'<details class="res" data-d="'+d+'"'+(nyitottak.has(d)?' open':'')+'><summary>'+esc(c)+'</summary>'+h+'</details>';
 let pmodVolt;
-const pmod=()=>{if(kam.felul)return null;const r=roomAt(kam.x,kam.y);return r===8?KON:r===4||r===5?ELO:r===0||r===1?SZ.mod[r]:null};
+const pmod=()=>{if(kam.felul)return null;const r=roomAt(kam.x,kam.y);return r===8?KON:r===4||r===5?ELO:r===0||r===1?SZ.mod[r]:r===2||r===3?SZ.mod[3]:null};
 // telefonon a panel csukva van: belépéskor szólunk, hogy itt lehet választani
-function szobaSzol(){if(pmodVolt&&pmodVolt.r!==undefined&&$('v3p').classList.contains('zart'))uzen(SZ.SZOBA[pmodVolt.r].n+': 3 elrendezés közül választhatsz. Nyisd ki a panelt a ▴ gombbal.')}
-function pBejar(){pmodVolt=pmod();if(kam.felul&&!kivB)return SZ.valaszto(0)+SZ.valaszto(1);if(kivB&&B.S.items.has(kivB)&&B.lat(B.S.items.get(kivB)))return pButor()+'<br><button data-a="kesz">Kész</button>';
+function szobaSzol(){if(pmodVolt&&pmodVolt.r!==undefined&&$('v3p').classList.contains('zart'))uzen(SZ.SZOBA[pmodVolt.r].n+(pmodVolt.r===3?': itt nézheted meg a berendezett dolgozót.':': 3 elrendezés közül választhatsz.')+' Nyisd ki a panelt a ▴ gombbal.')}
+function pBejar(){pmodVolt=pmod();if(kam.felul&&!kivB)return SZ.valaszto(0)+SZ.valaszto(1)+SZ.valaszto(3);if(kivB&&B.S.items.has(kivB)&&B.lat(B.S.items.get(kivB)))return pButor()+'<br><button data-a="kesz">Kész</button>';
  return '<p class="small">Koppints ajtóra, fiókra: kinyílik. Koppints egy bútorra: arrébb teheted.</p>'+(pmodVolt?pmodVolt.panelHtml():'<button data-a="ujbutor">+ Új bútor a felülnézetben</button>')}
 let kivE='',kivResz='';
 let kivCimke='',kivH=null,kivB='';
