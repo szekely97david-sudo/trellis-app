@@ -194,14 +194,19 @@ function fixek(){const F='#e3dccb',uj=r=>halo('','',r,sz0,{});
 
 /* ---------- Bútorok ---------- */
 const MAG={box:80,bed:50,sofa:82,wardrobe:210,drawers:80,shelf:180,table:75,round:75,chair:85,appl:85,hob:85,sink:85,washer:85,shower:200,toilet:42,rug:1.2,ldesk:75};
-function butorok(){for(const [id,it] of B.S.items){if(!B.lat(it))continue;const c=B.catOf(it),k=c.kind,r=Math.max(0,roomAt(it.x,it.y)),zf=ROOMS[r].zf;
+// L alak: az asztal és a kanapé egyben rajzolódik, a többi (szekrény, polc) két, sarokban találkozó darabból
+function reszek(it,c){if(!c.L||c.kind==='sofa'||c.kind==='ldesk')return [[it,c]];if(c.kind==='table')return [[it,mix(c,{kind:'ldesk'})]];
+ const aw=c.aw||40,ad=c.ad||60,f=it.flip?-1:1,a=(it.r||0)*Math.PI/180,p=(u,v)=>({x:it.x+u*f*Math.cos(a)-v*Math.sin(a),y:it.y+u*f*Math.sin(a)+v*Math.cos(a)}),e={L:0,vak:0,belso:null};
+ return [[mix(it,p(0,-c.d/2+ad/2)),mix(c,e,{d:ad})],[mix(it,p(-c.w/2+aw/2,ad/2),{r:(it.r||0)-90*f,flip:false}),mix(c,e,{w:c.d-ad,d:aw})]]}
+function butorok(){for(const [id,it0] of B.S.items){if(!B.lat(it0))continue;for(const [it,c] of reszek(it0,B.catOf(it0))){const k=c.kind,r=Math.max(0,roomAt(it.x,it.y)),zf=ROOMS[r].zf;
   const hu=/hűt/i.test(c.name)&&k==='appl'?185:/páraelsz/i.test(c.name)?30:0,m=c.h||hu||MAG[k]||80,S=/^#[0-9a-f]{6}$/i.test(it.szin||c.color||'')?(it.szin||c.color):(B.COL[c.cat]||'#e6e1d6'),so=arnyH(S,.72),h=halo('','',r,sz0,{butor:id,cimke:c.name}),w=c.w,d=c.d,f=it.flip?-1:1,a=(it.r||0)*Math.PI/180;
   const bx=(u,v,z,ww,dd,mm,s)=>doboz(h,it.x+u*f*Math.cos(a)-v*Math.sin(a),it.y+u*f*Math.sin(a)+v*Math.cos(a),zf+z,ww,dd,mm,s||S,it.r||0);
   const lab=(ww,dd,mm,u,v)=>{for(const i of [-1,1])for(const j of [-1,1])bx((u||0)+i*(ww/2-4),(v||0)+j*(dd/2-4),0,4,4,mm,so)};
   if(SZ.rajzol(h,it,c,{bx,m,S,so}))continue;
   switch(k){
   case 'bed':bx(0,0,8,w,d,22,so);bx(0,3,30,w-6,d-8,m-30,'#f3f0ea');bx(0,-d/2+3,8,w,6,c.fej?c.fej-8:m+40,S);bx(0,d*.16,m,w-2,d*.64,4,S);if(w>110){bx(-w/4,-d/2+32,m,w*.4,38,11,'#ffffff');bx(w/4,-d/2+32,m,w*.4,38,11,'#ffffff')}else bx(0,-d/2+32,m,w*.7,38,11,'#ffffff');break;
-  case 'sofa':{const kr=c.kar||Math.min(18,w*.15),ht=Math.min(24,d*.28);bx(0,0,8,w,d,32);bx(0,-d/2+ht/2,40,w,ht,m-40);bx(-w/2+kr/2,ht/2,40,kr,d-ht,20);bx(w/2-kr/2,ht/2,40,kr,d-ht,20);const n=w>200?3:w>120?2:1,b=(w-2*kr)/n;for(let i=0;i<n;i++)bx(-w/2+kr+b*(i+.5),ht/2,40,b-2,d-ht-2,7,arnyH(S,1.06));break}
+  case 'sofa':if(c.L){const aw=c.aw||90,ad=c.ad||90,t=Math.min(24,ad*.28),kr=Math.min(18,w*.12),P=arnyH(S,1.06),sd=d-ad;bx(0,-d/2+ad/2,8,w,ad,32);bx(-w/2+aw/2,ad/2,8,aw,sd,32);bx(0,-d/2+t/2,40,w,t,m-40);bx(-w/2+t/2,t/2,40,t,d-t,m-40);bx(w/2-kr/2,-d/2+t+(ad-t)/2,40,kr,ad-t,20);
+    const b=w-t-kr,n=b>150?2:1;for(let i=0;i<n;i++)bx(-w/2+t+b*(i+.5)/n,-d/2+t+(ad-t)/2,40,b/n-2,ad-t-2,7,P);bx(-w/2+t+(aw-t)/2,ad/2,40,aw-t-2,sd-2,7,P);break}{const kr=c.kar||Math.min(18,w*.15),ht=Math.min(24,d*.28);bx(0,0,8,w,d,32);bx(0,-d/2+ht/2,40,w,ht,m-40);bx(-w/2+kr/2,ht/2,40,kr,d-ht,20);bx(w/2-kr/2,ht/2,40,kr,d-ht,20);const n=w>200?3:w>120?2:1,b=(w-2*kr)/n;for(let i=0;i<n;i++)bx(-w/2+kr+b*(i+.5),ht/2,40,b-2,d-ht-2,7,arnyH(S,1.06));break}
   case 'wardrobe':{bx(0,0,0,w,d,m);const n=Math.max(1,Math.round(w/50));for(let i=0;i<n;i++){bx(-w/2+w*(i+.5)/n,d/2+.6,6,w/n-1,1.2,m-8,arnyH(S,1.05));bx(-w/2+w*(i+(i%2?.12:.88))/n,d/2+2,m*.45,1.5,2,18,'#7d7f82')}break}
   case 'drawers':{bx(0,0,0,w,d,m);const n=Math.max(1,Math.round(m/25));for(let i=0;i<n;i++){bx(0,d/2+.6,3+(m-4)*i/n,w-2,1.2,(m-4)/n-1.2,arnyH(S,1.05));bx(0,d/2+2,3+(m-4)*(i+.75)/n,Math.min(16,w*.3),2,1.5,'#7d7f82')}break}
   case 'shelf':{bx(-w/2+1,0,0,2,d,m);bx(w/2-1,0,0,2,d,m);const n=Math.max(1,Math.round(m/35));for(let i=0;i<=n;i++)bx(0,0,(m-2)*i/n,w-4,d,2);break}
@@ -214,7 +219,7 @@ function butorok(){for(const [id,it] of B.S.items){if(!B.lat(it))continue;const 
   case 'washer':case 'appl':bx(0,0,0,w,d,m);bx(0,d/2+.5,3,w-3,1,m-6,arnyH(S,1.05));if(k==='washer')bx(0,d/2+1.4,m*.32,w*.5,1,w*.5,'#3a3f47');else bx(w*.38,d/2+2,m*.55,2,2,Math.min(40,m*.3),'#7d7f82');break;
   case 'shower':bx(0,0,0,w,d,6,'#f2f2f0');bx(0,-d/2+3,6,3,3,m-6,'#b9bcc0');bx(0,-d/2+14,m-4,20,20,1.5,'#b9bcc0');break;
   case 'toilet':bx(0,-d/2+8,0,Math.min(w,38),16,m+38,'#f4f4f3');bx(0,6,0,w*.6,d*.6,m-10,'#f1f1f0');bx(0,8,m-10,w*.9,d*.72,10,'#f6f6f5');break;
-  default:bx(0,0,0,w,d,m)}}}
+  default:bx(0,0,0,w,d,m)}}}}
 const arnyH=(c,k)=>'#'+hex(c).map(v=>Math.max(0,Math.min(255,Math.round(v*k))).toString(16).padStart(2,'0')).join('');
 
 /* ---------- LED-ek és fények ---------- */
