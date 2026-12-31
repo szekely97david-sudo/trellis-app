@@ -135,6 +135,19 @@ function noveny(h,it,bx,u,v,z,le,ki,mag){const a=(it.r||0)*Math.PI/180;let s=mag
  for(let i=0;i<34;i++){const f=r()*6.28,t=r()*11;lev(u+Math.cos(f)*t,v+Math.sin(f)*t*.7,z+9+r()*11*(1-t/16),4.5+r()*3)}
  for(let k=0;k<4;k++){const x=u-9+k*6,l=le*(.55+r()*.45);for(let q=0;q<l;q+=3.6)lev(x+(r()-.5)*4,v+ki+(r()-.5)*2.5,z+7-q,2.6+r()*1.6,3.4)}}
 function rajzol(h,it,c,q){const bx=q.bx,w=c.w,d=c.d,m=q.m,S=q.S,so=q.so,L=-w/2,F=d/2,z0=c.z||0;switch(c.kind){
+ case 'rug':{// c.fel: bolyhos | rovid | szott | csikos; c.alak: kerek
+  const fel=c.fel||'rovid',ker=c.alak==='kerek',a=(it.r||0)*Math.PI/180,co=Math.cos(a),si=Math.sin(a),zf=q.zf,W=w/2,X=(u,v)=>[it.x+u*co-v*si,it.y+u*si+v*co],bent=(u,v)=>ker?(u/W)*(u/W)+(v/F)*(v/F)<1:Math.abs(u)<W&&Math.abs(v)<F,rgb=k=>[1,3,5].map(i=>Math.min(1,parseInt(S.slice(i,i+2),16)/255*k)),UP=[0,0,1];
+  let s=7919;const r=()=>{s=(s*1103+12345)%65521;return s/65521};
+  const lap=(m,sz)=>ker?A.henger(h,it.x,it.y,zf,W,F,m,sz,it.r||0):bx(0,0,0,w,d,m,sz);
+  const negy=(u0,u1,v0,v1,z,k)=>{const p=(u,v)=>{const x=X(u,v);return A.V(h,[x[0],x[1],zf+z],UP,0,0,k)},e=p(u0,v0),f=p(u1,v0),g=p(u1,v1),i=p(u0,v1);A.haromszog(h,e,f,g);A.haromszog(h,e,g,i)};
+  if(fel==='bolyhos'){lap(1.4,A.arnyH(S,.84));const n=Math.max(2.3,Math.sqrt(w*d/9000));// sűrű, minden irányba dőlő szálak, a szélén kissé túllógnak
+   for(let u=-W+n/2;u<W;u+=n)for(let v=-F+n/2;v<F;v+=n){const x=u+(r()-.5)*n,y=v+(r()-.5)*n;if(!bent(x,y))continue;const t=r()*6.283,l=2.6+r()*2.6,b=1.3+n*.35,g=rgb(.86+r()*.2),z=2.6+r()*1.8,ct=Math.cos(t),st=Math.sin(t),nn=[-(ct*co-st*si)*.3,-(ct*si+st*co)*.3,.95],p=(p0,p1,z1,k)=>{const q1=X(p0,p1);return A.V(h,[q1[0],q1[1],zf+z1],nn,0,0,k)};
+    A.haromszog(h,p(x-st*b,y+ct*b,1,g.map(e=>e*.9)),p(x+st*b,y-ct*b,1,g.map(e=>e*.9)),p(x+ct*l,y+st*l,z,g))}
+   return true}
+  const m=fel==='rovid'?1.4:.8,cs=fel==='csikos',lep=cs?Math.max(8,d/18):Math.max(3,Math.sqrt(w*d/2500));lap(m,A.arnyH(S,.9));
+  if(cs){const N=Math.round(d/lep);for(let i=0;i<N;i++){const v0=-F+d*i/N,v1=v0+d/N,vm=(v0+v1)/2,u=ker?W*Math.sqrt(Math.max(0,1-vm*vm/F/F)):W;negy(-u,u,v0,v1,m+.1,rgb(i%2?.68:1))}}
+  else{const nu=Math.round(w/lep),nv=Math.round(d/lep),be=fel==='szott'?0:Math.min(7,w/12);for(let i=0;i<nu;i++)for(let j=0;j<nv;j++){const u=-W+w*i/nu,v=-F+d*j/nv,um=u+w/nu/2,vm=v+d/nv/2;if(!bent(um,vm))continue;const szel=be&&!bent(um+Math.sign(um)*be,vm+Math.sign(vm)*be);negy(u,u+w/nu,v,v+d/nv,m+.1,rgb(fel==='szott'?((i+j)%2?.86:1.02)+r()*.04:(szel?.82:.97)+r()*.05))}}
+  return true}
  case 'washer':{bx(0,-1,0,w,d-2,m);bx(0,F-.6,1,w-.6,1.2,m-2,A.arnyH(S,1.03));bx(0,F+.2,m-13,w-3,.6,10,'#dfe2e4');bx(L+11,F+.6,m-12,16,.6,8,'#f7f7f6');bx(w*.12,F+1,m-11,6,1.4,6,'#8d9297');bx(w*.34,F+.6,m-10.5,12,.6,5,'#25292f');
   const kor=(R,v,s)=>{const n=14;for(let i=0;i<n;i++){const y=-R+R*2*(i+.5)/n;bx(0,F+v,m*.46+y-R/n,2*Math.sqrt(R*R-y*y),1.2,R*2/n,s)}};kor(w*.29,.7,'#c3c8cc');kor(w*.225,1.5,'#39414a');bx(w*.25,F+2.4,m*.46-3,2,1.4,6,'#8d9297');return true}
  case 'emelveny':{// felül peremes lap (a gép ne vándoroljon le), alatta balra kosár, jobbra két kis fiók

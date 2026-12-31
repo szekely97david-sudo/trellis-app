@@ -345,7 +345,7 @@ function tamasz(it,c,list){for(const [x,y] of [[0,-c.d/2-4],[0,c.d/2+4],[-c.w/2-
  return list.some(o=>{if(o===it)return false;const q=catOf(o);return Math.abs((q.z||0)+magas(q)-c.z)<4&&inItem(o,it.x,it.y)})}
 const fix2=()=>window.L3?window.L3.fix2d():{svg:'',tomor:[]};
 function problems(it,list){
- const c=catOf(it),out=[];if(c.kind==='rug')return out;
+ const c=catOf(it),out=[];if(c.kind==='rug'){if(c.fel==='bolyhos'&&samples(c.w,-c.d/2,c.d/2).some(([a,b])=>inDoor(...world(it,a,b))))out.push(['w','Ajtó nyílik fölé: bolyhos szőnyegen elakadhat']);return out}
  const mag=q=>[q.z||0,(q.z||0)+(q.h||80)],asztalSzek=(a,b)=>/^(chair|irodaszek)$/.test(a.kind)&&/^(table|ldesk|round)$/.test(b.kind),egyutt=o=>{const q=catOf(o),a=mag(c),b=mag(q);return (c.z||q.z)&&(a[1]<=b[0]||b[1]<=a[0])||asztalSzek(c,q)||asztalSzek(q,c)};
  const others=list.filter(o=>o!==it&&catOf(o).kind!=='rug'&&!egyutt(o));
  const fx=fix2().tomor,fixh=new Set();let wall=0,door=0,rad=0,abl=0,hit=new Set(),cw=0,ch=new Set();
@@ -400,13 +400,13 @@ function detail(c){const w=c.w,d=c.d,x=-w/2,y=-d/2;if(isL(c)){const aw=c.aw||40,
  case 'shower':case 'zuhanyf':return `<line class="det" x1="${x}" y1="${y}" x2="${-x}" y2="${-y}"/><line class="det" x1="${-x}" y1="${y}" x2="${x}" y2="${-y}"/><circle class="det" r="5"/>`;
  case 'toilet':return `<ellipse class="det" cy="${d*.12}" rx="${w*.38}" ry="${d*.3}"/><line class="det" x1="${x}" y1="${y+16}" x2="${-x}" y2="${y+16}"/>`;
  case 'chair':return `<line class="det" x1="${x}" y1="${y+8}" x2="${-x}" y2="${y+8}"/>`;
- case 'rug':return `<rect class="det" x="${x+6}" y="${y+6}" width="${w-12}" height="${d-12}" stroke-dasharray="3 3"/>`;
+ case 'rug':return c.alak==='kerek'?`<ellipse class="det" rx="${w/2-6}" ry="${d/2-6}" stroke-dasharray="3 3"/>`:`<rect class="det" x="${x+6}" y="${y+6}" width="${w-12}" height="${d-12}" stroke-dasharray="3 3"/>`;
  default:return ''}}
 function itemSvg(id,it,probs){const c=catOf(it),w=c.w,d=c.d,cls=probs.some(p=>p[0]==='b')?'bad':probs.length?'warn':'';
  const col=/^#[0-9a-f]{6}$/i.test(it.szin||c.color||'')?(it.szin||c.color):(COL[c.cat]||'#e6e1d6');
  const a=rad(it.r||0),ew=Math.abs(Math.cos(a))*w+Math.abs(Math.sin(a))*d,eh=Math.abs(Math.sin(a))*w+Math.abs(Math.cos(a))*d;
  const nm=c.name||'';const fs=Math.max(7,Math.min(14,ew/(Math.max(6,nm.length)*.52)));
- const body=isL(c)?`<path class="body" d="${lPath(c)}"${it.flip?' transform="scale(-1 1)"':''} fill="${col}" fill-opacity=".92"/>`:c.kind==='round'?`<ellipse class="body" rx="${w/2}" ry="${d/2}" fill="${col}"/>`:`<rect class="body" x="${-w/2}" y="${-d/2}" width="${w}" height="${d}" rx="${c.kind==='table'?4:1.5}" fill="${col}" fill-opacity="${c.kind==='rug'?.55:.92}"/>`;
+ const body=isL(c)?`<path class="body" d="${lPath(c)}"${it.flip?' transform="scale(-1 1)"':''} fill="${col}" fill-opacity=".92"/>`:c.kind==='round'||c.alak==='kerek'?`<ellipse class="body" rx="${w/2}" ry="${d/2}" fill="${col}"${c.kind==='rug'?' fill-opacity=".55"':''}/>`:`<rect class="body" x="${-w/2}" y="${-d/2}" width="${w}" height="${d}" rx="${c.kind==='table'?4:1.5}" fill="${col}" fill-opacity="${c.kind==='rug'?.55:.92}"/>`;
  const ny=nyitas(it,c),clr=c.clr>0?`<rect class="clr" x="${ny[0]}" y="${ny[1]}" width="${ny[2]}" height="${ny[3]}"/>`:'';
  const lab=eh>22&&c.kind!=='emelveny'&&!(c.z>100&&/^f/.test(it.valt||''))?`<g transform="translate(0 ${isL(c)?-d/2+(c.ad||60)/2:0}) rotate(${-(it.r||0)})"><text class="lab" y="${eh>40?-1:4}" style="font-size:${fs}px">${esc(nm)}</text>${eh>40?`<text class="lab2" y="${fs*.9+2}">${w}×${d}${it.lock?' · zárolva':''}</text>`:''}</g>`:'';
  return `<g class="it ${cls}" data-id="${id}" transform="translate(${it.x} ${it.y}) rotate(${it.r||0})">${clr}${body}<g${it.flip?' transform="scale(-1 1)"':''}>${detail(c)}</g>${lab}</g>`}
@@ -503,7 +503,7 @@ $('gen').addEventListener('submit',e=>{e.preventDefault();const w=gn('w'),d=gn('
 genPreview();
 
 /* ---------- Műveletek ---------- */
-const EXTRA=['h','z','fej','kar','polcok','belso','vak','ny','nov','L','aw','ad'];
+const EXTRA=['h','z','fej','kar','polcok','belso','vak','ny','nov','L','aw','ad','fel','alak'];
 function snapshotOf(c){const o={name:c.name,w:c.w,d:c.d,kind:c.kind,cat:c.cat,clr:c.clr||0,color:c.color||''};if(c.kind==='ldesk'){o.aw=c.aw||40;o.ad=c.ad||60}for(const k of EXTRA)if(c[k])o[k]=c[k];return o}
 function addItem(cid){const c=allCat().find(x=>x.id===cid);if(!c)return;
  if(c.sajat){const e=[...S.items].find(q=>(q[1].cat===cid||q[1].valt&&q[1].snap?.sajat===cid)&&lat(q[1]));if(e){S.sel=e[0];render();setStatus('Ez már bent van, kijelöltem','ok');setTimeout(allapot,4000);latsszon();return}}// ebből csak egy van
@@ -528,7 +528,7 @@ function meret(id,k,v){const it=S.items.get(id);if(!it||!isFinite(v))return;if(i
 function atmeretez(it,k,uj){const c=catOf(it),n={...it,m:{...it.m,w:c.w,d:c.d,[k]:uj}};if(c.h&&k!=='h')n.m.h=c.h;
  if(k==='w'||k==='d'){const alap=c[k],fal=e=>[-.35,0,.35].filter(t=>{const p=k==='w'?world(it,e*(c.w/2+6),t*c.d):world(it,t*c.w,e*(c.d/2+6));return !onFloor(p[0],p[1])}).length>1,a=fal(-1),b=fal(1),el=a===b?0:(uj-alap)/2*(a?1:-1),[x,y]=k==='w'?world(it,el,0):world(it,0,el);n.x=Math.round(x*2)/2;n.y=Math.round(y*2)/2}
  return n}
-function eredetiMeret(id){const it=S.items.get(id),c=catAlap(it);let n=atmeretez(it,'w',c.w);const most=catOf(n);n=isL(most)!==isL(c)?hatul(n,most,c.d,n.m):atmeretez(n,'d',c.d);delete n.m;S.selUj=true;change(id,n)}
+function eredetiMeret(id){const it=S.items.get(id),c=catAlap(it);let n=atmeretez(it,'w',c.w);const most=catOf(n);n=isL(most)!==isL(c)?hatul(n,most,c.d,n.m):atmeretez(n,'d',c.d);delete n.m;if(it.m?.fel||it.m?.alak!==undefined)n.m={w:c.w,d:c.d,...(it.m.fel?{fel:it.m.fel}:{}),...(it.m.alak!==undefined?{alak:it.m.alak}:{})};S.selUj=true;change(id,n)}
 // telefonon a panel alul van: ha takarná a kijelölt bútort, a rajzot feljebb csúsztatjuk
 function latsszon(){const b=svg.querySelector('.selbox'),p=$('sel');if(!b||getComputedStyle(p).position!=='fixed')return;const t=b.getBoundingClientRect().bottom+12-p.getBoundingClientRect().top;if(t>0){vb.y+=t*Math.max(vb.w/svg.clientWidth,vb.h/svg.clientHeight);setVB()}}
 function nearestWallAngle(it){let best=null,bd=1e9;for(const [a,b] of segs){const vx=b[0]-a[0],vy=b[1]-a[1],L2=vx*vx+vy*vy;let t=((it.x-a[0])*vx+(it.y-a[1])*vy)/L2;t=Math.max(0,Math.min(1,t));const dd=Math.hypot(a[0]+t*vx-it.x,a[1]+t*vy-it.y);if(dd<bd){bd=dd;best=Math.atan2(vy,vx)*180/Math.PI}}
@@ -646,9 +646,9 @@ $('b3k').onclick=()=>window.L3.konyha();$('b3e').onclick=()=>window.L3.eloszoba(
 $('b3d').onclick=()=>window.L3?window.L3.nyit():setStatus('A 3D-nézet nem töltődött be','warn');
 }
 </script>
-<script src="konyha3d.js?v=9"></script>
-<script src="eloszoba3d.js?v=9"></script>
-<script src="szobak3d.js?v=9"></script>
-<script src="lakas3d.js?v=9"></script>
+<script src="konyha3d.js?v=10"></script>
+<script src="eloszoba3d.js?v=10"></script>
+<script src="szobak3d.js?v=10"></script>
+<script src="lakas3d.js?v=10"></script>
 </body>
 </html>
