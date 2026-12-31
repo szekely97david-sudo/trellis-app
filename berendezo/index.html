@@ -203,6 +203,8 @@ dialog:has(.note){width:min(700px,94vw)}
         <li>Piros keret: falba, ajtóba vagy másik bútorba lóg. Sárga: a nyitási helye nem szabad.</li>
         <li>A konyha és az előszoba a helyén marad, a többi szobát szabadon rendezheted.</li>
         <li>3D, Bejárás: amire koppintasz, az kinyílik; a bútort arrébb teheted.</li>
+        <li>3D, „Saját bútoraink”: a meglévő bútoraitokat egy koppintással beteheted, és kiírja, elférnek-e.</li>
+        <li>3D, guggolás: Shift, C vagy a „Guggolás” gomb. Állva 180, guggolva 100 cm magasról nézel. Ha nyomva tartod a billentyűt, elengedéskor felállsz.</li>
         <li>3D, Színezés: amire koppintasz, annak a színét állítod. Ilyenkor semmi nem nyílik ki.</li>
         <li>Az „Új változat” lemásolja a mostanit. Így kipróbálhatsz egy másik elrendezést, a régi is megmarad.</li>
       </ul>
@@ -263,6 +265,9 @@ const builtins=[
  G('kan3','Kanapé, 3 személyes',220,95,'sofa','Nappali',45),G('kan2','Kanapé, 2 személyes',170,90,'sofa','Nappali',45),G('fotel','Fotel',80,85,'sofa','Nappali',40),G('dohany','Dohányzóasztal',100,55,'table','Nappali'),G('tv','TV-szekrény',160,40,'drawers','Nappali',40),G('polc','Könyvespolc',80,30,'shelf','Nappali',40),
  G('etk4','Étkezőasztal, 4 fős',120,80,'table','Étkező, dolgozó'),G('kerek','Kerek asztal Ø90',90,90,'round','Étkező, dolgozó'),G('szek','Szék',45,50,'chair','Étkező, dolgozó',30),G('iroda','Íróasztal',120,60,'table','Étkező, dolgozó',70),G('isz','Irodai szék',60,60,'chair','Étkező, dolgozó'),
  G('mosogep','Mosógép',60,60,'washer','Fürdő',60),G('zuhany','Zuhanytálca 90×90',90,90,'shower','Fürdő'),G('mosdo','Mosdó',60,45,'sink','Fürdő',60),G('wc','WC-csésze',38,65,'toilet','Fürdő',60),
+ // a pár meglévő bútorai, amelyek elhozhatók (2026-12-31, diktált méretek); a 3D „Saját bútoraink” listája is ezt használja
+ ...[['tv','Saját alacsony TV-állvány',175.5,46,28.5,'shelf','#b08a5e'],['polc','Saját polc',60,34,114,'shelf','#c9a77a'],['kispolc','Saját kis könyvespolc',116,19,20,'shelf','#c9a77a'],['asztal','Saját kisasztal',100,60,43,'table','#b08a5e'],['mosogep','Saját mosógép',60,54,85,'washer','#f1f1ef',50],['furdopolc','Saját fürdőszobai polc',31.5,25,71,'shelf','#e9e4da']]
+  .map(([id,n,w,d,h,k,c,clr])=>({...G('sajat-'+id,n,w,d,k,'Saját',clr||0,c),h,sajat:1})),
  G('szonyeg','Szőnyeg 160×230',230,160,'rug','Egyéb'),G('noveny','Növény Ø40',40,40,'round','Egyéb'),G('doboz','Doboz (saját méretre írd át)',60,40,'box','Egyéb')
 ];
 const KINDS={box:'Egyszerű doboz',bed:'Ágy',sofa:'Kanapé, fotel',wardrobe:'Szekrény (ajtós)',drawers:'Fiókos / komód',shelf:'Polc',table:'Asztal',round:'Kerek',chair:'Szék',appl:'Gép (hűtő, mosogatógép)',hob:'Tűzhely',sink:'Mosogató, mosdó',washer:'Mosógép',shower:'Zuhany',toilet:'WC',rug:'Szőnyeg (alatta lehet bútor)',ldesk:'L alakú asztal',tv:'TV a falon',gardrob:'Gardrób, plafonig',konyvespolc:'Könyvespolc könyvekkel',falipolc:'Fali polcok',felsoszekr:'Felső szekrény',csukott:'Összecsukott asztal',csukszek:'Összecsukott székek',szarito:'Ruhaszárító',alacsony:'Alacsony gardrób',tarolofal:'Tárolófal, plafonig',parafa:'Parafa térelválasztó',monitor:'Monitorok',irodaszek:'Irodai szék, fejtámlás',lampa:'Asztali lámpa'};
@@ -328,6 +333,10 @@ function local(it,x,y){const a=rad(it.r||0),dx=x-it.x,dy=y-it.y;return [dx*Math.
 function world(it,lx,ly){const a=rad(it.r||0);return [it.x+lx*Math.cos(a)-ly*Math.sin(a),it.y+lx*Math.sin(a)+ly*Math.cos(a)]}
 function inItem(it,x,y){const c=catOf(it),[lx,ly]=local(it,x,y);if(c.kind==='round'){return (lx/(c.w/2))**2+(ly/(c.d/2))**2<1}return Math.abs(lx)<c.w/2&&Math.abs(ly)<c.d/2&&!notch(it,c,lx,ly)}
 function samples(w,y0,y1){const pts=[],nx=Math.max(2,Math.ceil(w/10)),ny=Math.max(2,Math.ceil((y1-y0)/10));for(let i=0;i<=nx;i++)for(let j=0;j<=ny;j++)pts.push([-w/2+1.5+(w-3)*i/nx,y0+1.5+(y1-y0-3)*j/ny]);return pts}
+// ajtónyílások: mennyi marad szabadon az átjárásra, ha a bútor 40 cm-en belül elé lóg [név, kezdet, irány, hossz, a két oldal]
+const ATJARO=[['konyhabejárat',546,468.5,1,0,75,11],['folyosóajtó',516.5,359,0,1,97,30],['nappaliajtó',529.5,7.5,0,1,85,17],['hálóajtó',53,341.5,1,0,99,18],['háló–közlekedő ajtó',291.5,393,0,1,94,9],['fürdőajtó',626.5,277,0,1,60,15],['WC-ajtó',626.5,394,0,1,75,15],['bejárati ajtó',566,-30,1,0,100,30.5]];
+function atjaro(it,c){const out=[],R=Math.hypot(c.w,c.d)/2;for(const [n,x,y,ux,uy,L,v] of ATJARO){if(Math.hypot(it.x-x-ux*L/2,it.y-y-uy*L/2)>R+L/2+60)continue;
+ for(const [a,b] of [[-40,0],[v,v+40]]){let sz=0,m=0;for(let s=.5;s<L;s++){let f=false;for(let q=a+2;q<b&&!f;q+=4){const px=x+ux*s+uy*q,py=y+uy*s+ux*q;f=onFloor(px,py)&&inItem(it,px,py)}sz=f?0:sz+1;m=Math.max(m,sz)}if(m<L-5)out.push([m<45?'b':'w',(m<45?'Elállja: ':'Szűkíti: ')+n+', '+m+' cm marad az átjárásra'])}}return out}
 const fix2=()=>window.L3?window.L3.fix2d():{svg:'',tomor:[]};
 function problems(it,list){
  const c=catOf(it),out=[];if(c.kind==='rug')return out;
@@ -341,6 +350,8 @@ function problems(it,list){
  if(rad)out.push(['w','Radiátor vagy fűtéscső van ott']);
  hit.forEach(n=>out.push(['b','Fedi: '+n]));
  fixh.forEach(n=>out.push(['b','Útban van '+n]));
+ if(!c.z&&!/^(shower|sink|toilet)$/.test(c.kind))for(const q of sanit)if(samples(c.w,-c.d/2,c.d/2).some(([lx,ly])=>{const [x,y]=world(it,lx,ly);return inR(x,y,q)}))out.push(['b','A mostani '+(q[4]||'törölközőszárító')+' helyén áll']);
+ if(!c.z)out.push(...atjaro(it,c));
  if(cw)out.push(['w','A nyitási helye (elől '+c.clr+' cm) falba vagy beépített bútorba ér']);
  ch.forEach(n=>out.push(['w','A nyitási helyében áll: '+n]));
  return out}
@@ -420,8 +431,8 @@ function renderSel(){const el=$('sel'),it=S.sel&&S.items.get(S.sel);el.classList
 /* ---------- Oldalsáv ---------- */
 function renderCats(){$('cats').innerHTML=['',...CATS,'Saját'].map(c=>`<button data-c="${esc(c)}" class="${S.catf===c?'on':''}">${c||'Mind'}</button>`).join('')}
 function renderCat(){const q=S.q.toLowerCase();
- const arr=allCat().filter(c=>(!S.catf||(S.catf==='Saját'?!c.builtin:c.cat===S.catf))&&(!q||(c.name+' '+c.w+' '+c.d+' '+(c.note||'')).toLowerCase().includes(q)));
- arr.sort((a,b)=>(a.builtin?1:0)-(b.builtin?1:0));
+ const arr=allCat().filter(c=>(!S.catf||(S.catf==='Saját'?!c.builtin||c.sajat:c.cat===S.catf))&&(!q||(c.name+' '+c.w+' '+c.d+' '+(c.note||'')).toLowerCase().includes(q)));
+ const rang=c=>c.sajat?0:c.builtin?2:1;arr.sort((a,b)=>rang(a)-rang(b));
  $('clist').innerHTML=arr.length?arr.map(c=>{const col=/^#[0-9a-f]{6}$/i.test(c.color||'')?c.color:(COL[c.cat]||'#e6e1d6'),url=safeUrl(c.url),r=c.w/c.d;
   return `<li><div class="sw" style="background:${col};width:${Math.round(r>1?30:30*r)}px;height:${Math.round(r>1?30/r:30)}px;justify-self:center;${c.kind==='round'?'border-radius:50%':''}"></div><div class="nm" data-add="${esc(c.id)}" role="button" tabindex="0"><b>${esc(c.name)}</b><span>${c.w}×${c.d} cm${c.h?' × '+esc(c.h):''}${c.price?' · '+Number(c.price).toLocaleString('hu-HU')+' Ft':''}${c.builtin?'':' · '+esc(c.cat||'saját')}</span></div><div class="act">${url?`<a class="lk" href="${esc(url)}" target="_blank" rel="noopener" title="Termékoldal">↗</a>`:''}${c.builtin?'':`<button data-edit="${esc(c.id)}" title="Szerkesztés">✎</button>`}</div></li>`}).join(''):'<li class="small" style="display:block">Nincs találat. Vegyél fel saját bútort a fenti gombbal.</li>'}
 function renderList(){const list=[...S.items.values()].filter(lat),g=new Map();
@@ -486,7 +497,9 @@ genPreview();
 /* ---------- Műveletek ---------- */
 const EXTRA=['h','z','fej','kar','polcok','belso','vak','ny','nov','L','aw','ad'];
 function snapshotOf(c){const o={name:c.name,w:c.w,d:c.d,kind:c.kind,cat:c.cat,clr:c.clr||0,color:c.color||''};if(c.kind==='ldesk'){o.aw=c.aw||40;o.ad=c.ad||60}for(const k of EXTRA)if(c[k])o[k]=c[k];return o}
-function addItem(cid){const c=allCat().find(x=>x.id===cid);if(!c)return;const id='i-'+uid();
+function addItem(cid){const c=allCat().find(x=>x.id===cid);if(!c)return;
+ if(c.sajat){const e=[...S.items].find(q=>q[1].cat===cid&&lat(q[1]));if(e){S.sel=e[0];render();setStatus('Ez már bent van, kijelöltem','ok');setTimeout(allapot,4000);latsszon();return}}// ebből csak egy van
+ const id='i-'+uid();
  const cx=Math.round(vb.x+vb.w/2),cy=Math.round(vb.y+vb.h/2),objs=[...S.items.values()].filter(lat);
  let pos=[cx,cy];search:for(let r=0;r<=700;r+=20){const n=r?Math.ceil(2*Math.PI*r/20):1;for(let i=0;i<n;i++){const x=Math.round((cx+r*Math.cos(2*Math.PI*i/n))/5)*5,y=Math.round((cy+r*Math.sin(2*Math.PI*i/n))/5)*5;
   const t={plan:S.plan,cat:cid,x,y,r:0,snap:snapshotOf(c)};if(!problems(t,objs.concat(t)).length){pos=[x,y];break search}}}
@@ -620,14 +633,14 @@ function kapcs(){if(!KULCS||!window.EventSource||forras&&forras.readyState!==2)r
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)kapcs()});addEventListener('online',kapcs);
 loadLocal();if(!planIds().includes(S.plan))S.plan='k4';
 fit();renderCats();renderCat();render();allapot();kapcs();
-window.BER={valaszt,lat,gond:id=>{const l=[...S.items.values()].filter(lat),it=S.items.get(id);return it?problems(it,l):[]},S,rooms,openings,doors,wins,rads,pipes,builtins,COL,catOf,inPoly,put,del,uid,esc,ask,render,setStatus};
+window.BER={valaszt,lat,snapshotOf,gondok:it=>problems(it,[...S.items.values()].filter(lat).concat(it)),gond:id=>{const l=[...S.items.values()].filter(lat),it=S.items.get(id);return it?problems(it,l):[]},S,rooms,openings,doors,wins,rads,pipes,builtins,COL,catOf,inPoly,put,del,uid,esc,ask,render,setStatus};
 $('b3k').onclick=()=>window.L3.konyha();$('b3e').onclick=()=>window.L3.eloszoba();
 $('b3d').onclick=()=>window.L3?window.L3.nyit():setStatus('A 3D-nézet nem töltődött be','warn');
 }
 </script>
-<script src="konyha3d.js?v=6"></script>
-<script src="eloszoba3d.js?v=6"></script>
-<script src="szobak3d.js?v=6"></script>
-<script src="lakas3d.js?v=6"></script>
+<script src="konyha3d.js?v=7"></script>
+<script src="eloszoba3d.js?v=7"></script>
+<script src="szobak3d.js?v=7"></script>
+<script src="lakas3d.js?v=7"></script>
 </body>
 </html>

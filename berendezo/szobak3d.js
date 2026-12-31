@@ -61,6 +61,41 @@ const meglevo=v=>[...B.S.items.entries()].filter(e=>e[1].plan===A.plan()&&e[1].v
 function valaszd(r,v){const k='szoba-'+r;let l=[['feluletek',A.docId(k),{plan:A.plan(),key:k,def:{v}}]];if(v&&VALT[v]&&!meglevo(v).length)l=l.concat(sorok(v));A.mentTobb(l)}
 function alaphelyzet(r){const v=valasztott(r);if(!VALT[v])return;const uj=sorok(v),ids=uj.map(q=>q[1]);A.mentTobb(meglevo(v).filter(e=>ids.indexOf(e[0])<0).map(e=>['items',e[0],null]).concat(uj))}
 
+/* ---------- Saját, elhozható bútorok (a berendezo.html builtins listájából, sajat:1) ----------
+   Egy-egy darab van belőlük; koppintásra abba a szobába kerülnek, ahol állsz, a mosógép és a fürdőszobai polc a fürdőbe. */
+const sajatok=()=>B.builtins.filter(c=>c.sajat),sajatja=id=>[...B.S.items.entries()].find(e=>e[1].cat===id&&B.lat(e[1])),FURDO=6,vesszo=n=>String(n).replace('.',',');
+const HOL=r=>r===3?[3,2]:[r],szobaja=it=>A.roomAt(it.x,it.y),HELYNEV=['a nappaliban','a hálóban','a közlekedőben','a dolgozóban','az előszobában','a folyosón','a fürdőben','a WC-ben','a konyhában'];
+// jelöltnél: ne álljon polc, szekrény elé (40 cm) és az ágy mellé (45 cm)
+function elall(it){const k=B.catOf(it),a=(it.r||0)*Math.PI/180;for(const o of B.S.items.values()){if(!B.lat(o)||o.cat===it.cat)continue;const c=B.catOf(o),agy=c.kind==='bed';if(c.z||!agy&&!/^(konyvespolc|shelf|wardrobe|drawers|gardrob|alacsony|tarolofal)$/.test(c.kind))continue;const b=(o.r||0)*Math.PI/180;
+  for(let i=0;i<=8;i++)for(let j=0;j<=4;j++){const u=(i/8-.5)*(k.w-2),v=(j/4-.5)*(k.d-2),x=it.x+u*Math.cos(a)-v*Math.sin(a)-o.x,y=it.y+u*Math.sin(a)+v*Math.cos(a)-o.y,p=x*Math.cos(b)+y*Math.sin(b),q=-x*Math.sin(b)+y*Math.cos(b);
+   if(agy?Math.abs(p)<c.w/2+45&&Math.abs(q)<c.d/2+45:Math.abs(p)<c.w/2&&q>0&&q<c.d/2+40)return true}}return false}
+function sajatHely(c,r){const mk=(x,y,f,z)=>Object.assign({plan:A.plan(),cat:c.id,x,y,r:f,snap:B.snapshotOf(c)},z||c.sajatM?{m:{w:c.w,d:c.d,h:c.h,z:z||0}}:{}),jo=it=>!B.gondok(it).length&&!elall(it),W=c.w,D=c.d;
+ if(r===FURDO){// az ajtótól balra eső sarok: mosógép 5 cm csőhellyel a faltól, a kád mellett; a polc a tetején, vagy nélküle a sarokban
+  if(c.kind==='washer')return mk(719-W/2,233+D/2,0);const g=sajatja('g-sajat-mosogep'),p=g&&szobaja(g[1])===FURDO?mk(g[1].x,228+D/2,0,B.catOf(g[1]).h+1):mk(719-W/2,228+D/2,0);return p}
+ const tobbi=()=>[...B.S.items.entries()].filter(e=>B.lat(e[1])&&e[1].cat!==c.id),ossz=()=>tobbi().reduce((s,e)=>s+B.gond(e[0]).length,0);
+ // egy hely akkor jó, ha a többi bútor nyitási helyét sem foglalja el
+ const alap=ossz(),zavar=it=>{const S=B.S.items;S.set('_proba',it);const n=ossz();S.delete('_proba');return n>alap};
+ const list=[],tv=tobbi().map(e=>e[1]).find(it=>B.catOf(it).kind==='tv'&&szobaja(it)===r),kan=tobbi().map(e=>e[1]).find(it=>B.catOf(it).kind==='sofa'&&szobaja(it)===r);
+ if(tv&&c.id==='g-sajat-tv')list.push(mk(tv.x,D/2,0));
+ for(const q of HOL(r)){const p=B.rooms.filter(o=>!o.fixed)[q].p,xs=p.map(v=>v[0]),ys=p.map(v=>v[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),racs=[];
+  for(let x=x0+W/2+5;x<=x1-W/2;x+=10)for(let y=y0+D/2+5;y<=y1-D/2;y+=10)racs.push(mk(Math.round(x),Math.round(y),0));
+  const m=kan?[kan.x,kan.y]:[(x0+x1)/2,(y0+y1)/2];racs.sort((a,b)=>Math.hypot(a.x-m[0],a.y-m[1])-Math.hypot(b.x-m[0],b.y-m[1]));
+  if(c.kind!=='table'){for(let x=x0+W/2;x<=x1-W/2;x+=5)list.push(mk(x,y0+D/2,0),mk(x,y1-D/2,180));for(let y=y0+W/2;y<=y1-W/2;y+=5)list.push(mk(x1-D/2,y,90),mk(x0+D/2,y,270))}
+  list.push(...(c.kind==='table'?racs:racs.map(it=>Object.assign(it,{kozep:1}))))}
+ const szabad=list.filter(jo);return szabad.find(it=>!zavar(it))||szabad[0]||null}
+const polcM=(it,z)=>{const c=B.catOf(it);return {w:c.w,d:c.d,h:c.h,z}};// a magasság (z) mindig az it.m-ben van, a snap-et a katalógus felülírja
+function sajatBe(id,r){const regi=sajatja(id),c0=sajatok().find(q=>q.id===id),c=regi&&regi[1].m?Object.assign({},B.catOf(regi[1]),{id,z:0,sajatM:1}):c0;let it=sajatHely(c,r);const van=!!it,kozep=van&&it.kozep;if(it)delete it.kozep;
+ if(!it){const p=B.rooms.filter(o=>!o.fixed)[r].p;it={plan:A.plan(),cat:id,x:Math.round((p[0][0]+p[2][0])/2),y:Math.round((p[0][1]+p[2][1])/2),r:0,snap:B.snapshotOf(c)}}
+ if(regi&&regi[1].szin)it.szin=regi[1].szin;
+ const k=regi?regi[0]:'sajat-'+B.uid(),l=[['items',k,it]],p=sajatja('g-sajat-furdopolc');
+ if(c.kind==='washer'&&r===FURDO&&p&&szobaja(p[1])===FURDO&&!B.catOf(p[1]).z)l.push(['items',p[0],Object.assign({},p[1],{x:it.x,y:228+B.catOf(p[1]).d/2,r:0,m:polcM(p[1],c.h+1)})]);
+ A.mentTobb(l);A.valassz(k);if(kozep)A.uzen('Fal mellett most nincs neki szabad hely, ezért beljebb tettem.');if(!van)A.uzen('Most nincs neki szabad hely itt, ezért középre tettem. Húzd arrébb, vagy tegyél el előle valamit.')}
+function sajatKi(id){const e=sajatja(id);if(!e)return;const l=[['items',e[0],null]],p=sajatja('g-sajat-furdopolc');
+ if(id==='g-sajat-mosogep'&&p&&B.catOf(p[1]).z&&Math.hypot(p[1].x-e[1].x,p[1].y-e[1].y)<60){const u=Object.assign({},p[1],{m:polcM(p[1],0)});l.push(['items',p[0],u])}A.mentTobb(l)}
+function sajatHtml(r){const cel=c=>c.kind==='washer'||c.id==='g-sajat-furdopolc'?FURDO:r===FURDO?0:r;
+ return '<b class="cim">Saját bútoraink</b><p class="small">Koppints arra, amit megnéznétek a lakásban. Ha bent van, újra rákoppintva mozgathatod.</p><div class="vlista sajat">'+sajatok().map(c=>{const e=sajatja(c.id),t=cel(c),v=t+':'+c.id,m=e?B.catOf(e[1]):c,g=e?B.gond(e[0]):[],h=e?szobaja(e[1]):-1,itt=HOL(r).indexOf(h)>=0;
+  return '<div><button data-sv="sj" data-svv="'+v+'" aria-pressed="'+!!e+'" class="'+(e?'on':'')+'"><b>'+A.esc(c.name)+'</b><span>'+[m.w,m.d,m.h].map(vesszo).join(' × ')+' cm'+(e?' · '+(HELYNEV[h]||'a falban')+(g.some(q=>q[0]==='b')?', ütközik':g.length?', szűkösen':', elfér'):t===FURDO?' · a fürdőbe kerül':'')+'</span></button>'+(e?'<button data-sv="sjki" data-svv="'+v+'" aria-label="'+A.esc(c.name)+' kivétele">Kivesz</button>':'')+(e&&!itt&&r!==FURDO?'<button data-sv="sjide" data-svv="'+r+':'+c.id+'" aria-label="'+A.esc(c.name)+' áthozása ide">Ide</button>':'')+'</div>'}).join('')+'</div>'}
+
 /* ---------- Kezelőpanel ---------- */
 const g=(a,v,n,on)=>'<button data-sv="'+a+'" data-svv="'+v+'" class="'+(on?'on':'')+'">'+n+'</button>';
 function valaszto(r){const m=valasztott(r);return '<b class="cim">'+SZOBA[r].n+(SZOBA[r].v.length>1?': melyiket nézzük?':'')+'</b><div class="vlista">'+SZOBA[r].v.map(v=>'<button data-sv="v" data-svv="'+r+':'+v+'" aria-pressed="'+(m===v)+'" class="'+(m===v?'on':'')+'"><b>'+VALT[v].n+(VALT[v].ajanl?' ★':'')+'</b><span>'+VALT[v].rov+'</span></button>').join('')+'</div>'}
@@ -68,11 +103,12 @@ function panelHtml(r){const v=VALT[valasztott(r)];let o=valaszto(r);if(v){
   if(r===0)o+='<div class="seg">'+g('gard','',elo.gard?'Gardrób becsukása':'Gardrób kinyitása',elo.gard)+g('etk','',elo.etk?'Asztal összecsukása':'Étkezés 4 főre',elo.etk)+'</div>';
   if(r===3)o+='<div class="seg">'+g('alacs','',elo.alacs?'Gardrób becsukása':'Gardrób kinyitása',elo.alacs)+g('tarolo','',elo.tarolo?'Tárolófal becsukása':'Tárolófal kinyitása',elo.tarolo)+'</div>';
   if(v.jo.length+v.ro.length&&!meglevo(valasztott(r)).some(e=>e[1].m))o+='<ul class="small vjr">'+v.jo.map(s=>'<li>✓ '+s+'</li>').join('')+v.ro.map(s=>'<li>– '+s+'</li>').join('')+'</ul>'}
+ o+=r===0?sajatHtml(0):A.res('sz-sajat'+r,'Saját bútoraink',sajatHtml(r).replace('<b class="cim">Saját bútoraink</b>',''));
  o+=A.res('sz-nez'+r,'Honnan nézzem?','<div class="seg">'+Object.keys(SZOBA[r].nez).map(k=>g('nez',r+':'+k,SZOBA[r].nez[k][0])).join('')+'</div>');
  return o+A.res('sz-tobb'+r,'Visszaállítás, üres szoba','<p class="small">Amit arrébb teszel, az csak ebben az elrendezésben változik. Amit te magad raksz le a felülnézetben, az mindegyikben látszik.</p><div class="seg">'+(v?g('alap',r,'Eredeti helyzet visszaállítása'):'')+g('v',r+':','Üres szoba',!v)+'</div>')+'<button data-a="ujbutor">+ Új bútor a felülnézetben</button>'}
-function kattint(s){const a=s.sv,p=(s.svv||'').split(':');if(a==='v')valaszd(+p[0],p[1]);if(a==='alap')alaphelyzet(+p[0]);if(a==='alacs'||a==='tarolo'){elo[a]=!elo[a];A.piszkos()}if(a==='gard'){elo.gard=!elo.gard;A.piszkos()}if(a==='etk'){elo.etk=!elo.etk;A.piszkos()}
+function kattint(s){const a=s.sv,p=(s.svv||'').split(':');if(a==='v')valaszd(+p[0],p[1]);if(a==='sj'){const e=sajatja(p[1]);e?A.valassz(e[0]):sajatBe(p[1],+p[0])}if(a==='sjide')sajatBe(p[1],+p[0]);if(a==='sjki')sajatKi(p[1]);if(a==='alap')alaphelyzet(+p[0]);if(a==='alacs'||a==='tarolo'){elo[a]=!elo[a];A.piszkos()}if(a==='gard'){elo.gard=!elo.gard;A.piszkos()}if(a==='etk'){elo.etk=!elo.etk;A.piszkos()}
  if(a==='nez'){const n=SZOBA[+p[0]].nez[p[1]];A.kamera(n[1],n[2],n[3],n[4],n[5])}A.panel(true)}
-const mod=[0,1,2,3].map(r=>({r,panelHtml:()=>panelHtml(r),kattint}));
+const mod=[0,1,2,3].map(r=>({r,panelHtml:()=>panelHtml(r),kattint}));mod.push({panelHtml:()=>sajatHtml(FURDO)+'<button data-a="ujbutor">+ Új bútor a felülnézetben</button>',kattint});// 4 = fürdő
 
 /* ---------- Rajzolás: igaz, ha ezt a fajtát itt rajzoltuk meg ----------
    bx(u,v,z,szél,mély,mag,szín): u = balról jobbra, v = hátulról előre, a bútor közepétől */
@@ -130,5 +166,5 @@ function rajzol(h,it,c,q){const bx=q.bx,w=c.w,d=c.d,m=q.m,S=q.S,so=q.so,L=-w/2,F
 function asztalNyitva(h,S,so,w){const X0=242.5-w/2,X1=242.5+w/2;// kinyitva: x 205–280, y 140–250; négy szék a két hosszú oldalon
  const b=(x0,x1,y0,y1,z,m,s)=>A.doboz(h,(x0+x1)/2,(y0+y1)/2,z,x1-x0,y1-y0,m,s,0);b(X0,X1,140,250,72,3,S);for(const x of [X0+9,X1-13])for(const y of [172,214])b(x,x+4,y,y+4,0,72,so);
  for(const x of [X0-25,X1+25])for(const y of [167.5,222.5]){const bal=x<240,x0=x-21,x1=x+21;for(const i of [x0,x1-3])for(const j of [y-20,y+17])b(i,i+3,j,j+3,0,44,so);b(x0,x1,y-20,y+20,44,3,S);bal?b(x0,x0+3,y-20,y+20,47,38,S):b(x1-3,x1,y-20,y+20,47,38,S)}}
-const CSS='#v3b .vlista{display:grid;gap:6px;margin:8px 0}#v3b .vlista button{display:block;width:100%;height:auto;min-height:56px;text-align:left;white-space:normal;padding:8px 12px;margin:0;line-height:1.3}#v3b .vlista b,#v3b .vlista span{display:block}#v3b .vlista span{font-size:14px;opacity:.85}#v3b .vlista button.on{background:var(--dim);color:var(--bg);border-color:var(--dim)}#v3b .vjr{list-style:none;padding:0;margin:8px 0 12px}#v3b .vjr li{margin:3px 0}';
-return {VALT,SZOBA,elo,mod,valaszto,kattint,rajzol,CSS,valaszd,sorok}};
+const CSS='#v3b .vlista{display:grid;gap:6px;margin:8px 0}#v3b .vlista button{display:block;width:100%;height:auto;min-height:56px;text-align:left;white-space:normal;padding:8px 12px;margin:0;line-height:1.3}#v3b .vlista b,#v3b .vlista span{display:block}#v3b .vlista span{font-size:14px;opacity:.85}#v3b .vlista button.on{background:var(--dim);color:var(--bg);border-color:var(--dim)}#v3b .sajat>div{display:flex;gap:6px}#v3b .sajat>div>button{width:auto}#v3b .sajat>div>button:first-child{flex:1}#v3b .sajat>div>button:not(:first-child){flex:none;min-height:44px;text-align:center}#v3b .vjr{list-style:none;padding:0;margin:8px 0 12px}#v3b .vjr li{margin:3px 0}';
+return {sajatHtml,sajatHely,VALT,SZOBA,elo,mod,valaszto,kattint,rajzol,CSS,valaszd,sorok}};
