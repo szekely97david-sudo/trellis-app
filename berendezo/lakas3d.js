@@ -188,8 +188,9 @@ function fixek(){const F='#e3dccb',uj=r=>halo('','',r,sz0,{});
  B.pipes.forEach((q,i)=>{const h=uj([0,1,3,8][i]),fg=q[3]>q[2];for(const z of [16,66])fg?doboz(h,q[2]-2,q[1]+q[3]/2,z,2.4,q[3],2.4,F):doboz(h,q[0]+q[2]/2,702-q[3]+2,z,q[2],2.4,2.4,F)});
  henger(uj(1),5,365,0,1.6,1.6,H,F);henger(uj(1),5,373,0,1.6,1.6,H,F);henger(uj(3),511,694,0,1.6,1.6,H,F);henger(uj(3),503,696,0,1.6,1.6,H,F);henger(uj(8),790,692,0,2.4,2.4,H,F);
  const van=r=>[...B.S.items.values()].some(it=>B.lat(it)&&roomAt(it.x,it.y)===r&&/^(shower|sink|toilet)$/.test(B.catOf(it).kind));// új szaniter váltja a régit; mosógép, polc mellett a régi marad
- if(!van(6)){const h=uj(6),z=6.5;doboz(h,758,306,z,78,156,50,'#dcd8d4',0,40);doboz(h,758,306,z+50,78,156,6,'#f4f1ee',0,40);doboz(h,758,306,z+56,60,136,.4,'#d9d2cc',0,40);henger(h,693,361,z+68,27,22,14,'#f6f6f5');doboz(h,693,381,z+88,3,8,14,'#b9bcc0');
-  for(let j=0;j<16;j++)doboz(h,646,361,z+60+j*7+(j>4?5:0)+(j>10?5:0),3,40,2.4,'#f2f2f2');for(const y of [342,380])doboz(h,644.5,y,z+56,3,3,128,'#f2f2f2');doboz(h,795,306,z+80,1,120,100,'#c3cdd2')}
+ const zuh=B.valaszt(6)==='f2';// a zuhanyzós elrendezésben nincs kád, a mosdó arrébb kerül, a törölközőszárító marad
+ if(zuh||!van(6)){const h=uj(6),z=6.5;if(!zuh){doboz(h,758,306,z,78,156,50,'#dcd8d4',0,40);doboz(h,758,306,z+50,78,156,6,'#f4f1ee',0,40);doboz(h,758,306,z+56,60,136,.4,'#d9d2cc',0,40);henger(h,693,361,z+68,27,22,14,'#f6f6f5');doboz(h,693,381,z+88,3,8,14,'#b9bcc0')}
+  for(let j=0;j<16;j++)doboz(h,646,361,z+60+j*7+(j>4?5:0)+(j>10?5:0),3,40,2.4,'#f2f2f2');for(const y of [342,380])doboz(h,644.5,y,z+56,3,3,128,'#f2f2f2');if(!zuh)doboz(h,795,306,z+80,1,120,100,'#c3cdd2')}
  if(!van(7)){const h=uj(7),z=6.5;henger(h,712,430,z,11,10,30,'#f1f1f0');henger(h,714,430,z+28,24,18,10,'#f4f4f3');henger(h,714,430,z+38,24,18,2.5,'#7d6c7c');doboz(h,739,430,z+140,18,42,34,'#f4f4f3');doboz(h,746,430,z+40,4,4,100,'#f0f0f0')}}
 
 /* ---------- Bútorok ---------- */
@@ -202,7 +203,7 @@ function butorok(){for(const [id,it0] of B.S.items){if(!B.lat(it0))continue;for(
   const hu=/hűt/i.test(c.name)&&k==='appl'?185:/páraelsz/i.test(c.name)?30:0,m=c.h||hu||MAG[k]||80,S=/^#[0-9a-f]{6}$/i.test(it.szin||c.color||'')?(it.szin||c.color):(B.COL[c.cat]||'#e6e1d6'),so=arnyH(S,.72),h=halo('','',r,sz0,{butor:id,cimke:c.name}),w=c.w,d=c.d,f=it.flip?-1:1,a=(it.r||0)*Math.PI/180;
   const bx=(u,v,z,ww,dd,mm,s)=>doboz(h,it.x+u*f*Math.cos(a)-v*Math.sin(a),it.y+u*f*Math.sin(a)+v*Math.cos(a),zf+z,ww,dd,mm,s||S,it.r||0);
   const lab=(ww,dd,mm,u,v)=>{for(const i of [-1,1])for(const j of [-1,1])bx((u||0)+i*(ww/2-4),(v||0)+j*(dd/2-4),0,4,4,mm,so)};
-  if(SZ.rajzol(h,it,c,{bx,m,S,so})){if(c.z&&!/^(tv|falipolc|parafa|monitor|lampa|felsoszekr)$/.test(k))for(let i=1;i<h.pos.length;i+=3)h.pos[i]+=c.z;continue}zf+=c.z||0;// a felsoroltak maguk számolnak a z-vel
+  if(SZ.rajzol(h,it,c,{bx,m,S,so})){if(c.z&&!/^(tv|falipolc|parafa|monitor|lampa|felsoszekr|fmosdo)$/.test(k))for(let i=1;i<h.pos.length;i+=3)h.pos[i]+=c.z;continue}zf+=c.z||0;// a felsoroltak maguk számolnak a z-vel
   switch(k){
   case 'bed':bx(0,0,8,w,d,22,so);bx(0,3,30,w-6,d-8,m-30,'#f3f0ea');bx(0,-d/2+3,8,w,6,c.fej?c.fej-8:m+40,S);bx(0,d*.16,m,w-2,d*.64,4,S);if(w>110){bx(-w/4,-d/2+32,m,w*.4,38,11,'#ffffff');bx(w/4,-d/2+32,m,w*.4,38,11,'#ffffff')}else bx(0,-d/2+32,m,w*.7,38,11,'#ffffff');break;
   case 'sofa':if(c.L){const aw=c.aw||90,ad=c.ad||90,t=Math.min(24,ad*.28),kr=Math.min(18,w*.12),P=arnyH(S,1.06),sd=d-ad;bx(0,-d/2+ad/2,8,w,ad,32);bx(-w/2+aw/2,ad/2,8,aw,sd,32);bx(0,-d/2+t/2,40,w,t,m-40);bx(-w/2+t/2,t/2,40,t,d-t,m-40);bx(w/2-kr/2,-d/2+t+(ad-t)/2,40,kr,ad-t,20);
@@ -352,7 +353,7 @@ function koppint(x,y){const t=talalat(sugar(x,y));if(!t)return;if(rak){ledRak(t)
   if(leg){uzenet='';kivB=leg.id;villan=.8;if(window.innerWidth>900)$('v3p').classList.remove('zart');zNyil();panel(true);kerj();return}}
  if(h.nyit){modul(h).kapcsol(h.nyit);kivB='';panel(true);return}
  if(h.ajto!==undefined){zart[h.ajto]=!zart[h.ajto];kivB='';piszkos();return}
- const nyk=h.butor&&{gardrob:'gard',alacsony:'alacs',tarolofal:'tarolo'}[B.catOf(B.S.items.get(h.butor)||{}).kind];if(nyk){SZ.elo[nyk]=!SZ.elo[nyk];kivB=h.butor;piszkos();panel(true);return}
+ const nyk=h.butor&&{gardrob:'gard',alacsony:'alacs',tarolofal:'tarolo',emelveny:'kosar',zuhanyf:'fugg'}[B.catOf(B.S.items.get(h.butor)||{}).kind];if(nyk){SZ.elo[nyk]=!SZ.elo[nyk];kivB=h.butor;piszkos();panel(true);return}
  if(h.butor){uzenet='';kivB=h.butor;villan=.8;if(window.innerWidth>900)$('v3p').classList.remove('zart');zNyil();panel(true);kerj();return}
  if(kivB){kivB='';panel(true)}}
 let uzIdo=0;
@@ -366,8 +367,8 @@ const res=(d,c,h)=>'<details class="res" data-d="'+d+'"'+(nyitottak.has(d)?' ope
 let pmodVolt;
 const pmod=()=>{if(kam.felul)return null;const r=roomAt(kam.x,kam.y);return r===8?KON:r===4||r===5?ELO:r===0||r===1?SZ.mod[r]:r===2||r===3?SZ.mod[3]:r===6?SZ.mod[4]:null};
 // telefonon a panel csukva van: belépéskor szólunk, hogy itt lehet választani
-function szobaSzol(){if(pmodVolt&&pmodVolt.r!==undefined&&$('v3p').classList.contains('zart'))uzen(SZ.SZOBA[pmodVolt.r].n+(SZ.SZOBA[pmodVolt.r].v.length>1?': 3 elrendezés közül választhatsz.':': itt teheted be a berendezést.')+' Nyisd ki a panelt a ▴ gombbal.')}
-function pBejar(){pmodVolt=pmod();if(kam.felul&&!kivB)return SZ.valaszto(0)+SZ.valaszto(1)+SZ.valaszto(3)+SZ.sajatHtml(0);if(kivB&&B.S.items.has(kivB)&&B.lat(B.S.items.get(kivB)))return pButor()+'<br><button data-a="kesz">Kész</button>';
+function szobaSzol(){if(pmodVolt&&pmodVolt.r!==undefined&&$('v3p').classList.contains('zart'))uzen(SZ.SZOBA[pmodVolt.r].n+(SZ.SZOBA[pmodVolt.r].v.length>1?': '+SZ.SZOBA[pmodVolt.r].v.length+' elrendezés közül választhatsz.':': itt teheted be a berendezést.')+' Nyisd ki a panelt a ▴ gombbal.')}
+function pBejar(){pmodVolt=pmod();if(kam.felul&&!kivB)return SZ.valaszto(0)+SZ.valaszto(1)+SZ.valaszto(3)+SZ.valaszto(6)+SZ.sajatHtml(0);if(kivB&&B.S.items.has(kivB)&&B.lat(B.S.items.get(kivB)))return pButor()+'<br><button data-a="kesz">Kész</button>';
  return '<p class="small">Koppints ajtóra, fiókra: kinyílik. Koppints egy bútorra, utána húzhatod, emelheted.</p>'+(pmodVolt?pmodVolt.panelHtml():'<button data-a="ujbutor">+ Új bútor a felülnézetben</button>')}
 let kivE='',kivResz='';
 let kivCimke='',kivH=null,kivB='';
