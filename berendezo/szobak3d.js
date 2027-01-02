@@ -50,7 +50,7 @@ const VALT={
  d1:{r:3,n:'1. Dolgozó és gardrób egyben',rov:'Tárolófal, alacsony gardrób az asztal előtt, bontott gipszkarton fallal',jo:['Rengeteg tároló: a két nagy bútor együtt kb. 2,5 m³.','A tárolófal és az asztal között 67 cm az út, elöl szabad az átjáró.','A közlekedőből nem látszik rá a gépedre, a fény mégis átjön.'],
   ro:['A gipszkarton falat és a kis szoba ajtaját el kell bontani, így a dolgozó nem csukható be.','Az 50 cm mély gardrób vállfának szűk, 125 cm magasan csak ing, póló, nadrág lóg el benne.'],l:DOLG},
  n3:{r:0,n:'Kiinduló nappali',rov:'A felülnézetben koppints egy bútorra, és állítsd a méretét',jo:[],ro:[],
-  l:()=>[gardrob(200,[85,50,57]),tv(210),etkezo(365,440,0,25,0),kanape(),asztal(405,515,282,342,180),szek(434,280,0),szarito(474,530,105,227,90),konyves()]},
+  l:()=>[gardrob(200,[85,50,57]),tv(210),t('etkezo','Étkezőasztal 120×80','table',[10,90,20,140],270,{h:75,color:TOLGY}),kanape(),asztal(405,515,282,342,180),szek(434,280,0),szarito(474,530,105,227,90),konyves()]},
  h1:{r:1,n:'1. Magas szekrény az ágy mellett',rov:'Fali polcok az ajtók mellett',jo:['Van rendes mélységű (55 cm) szekrény.','Az ágy mindkét oldala járható: 88 és 58 cm.'],
   ro:['Csak egy keskeny szekrény van.','A jobb polc nagy részét a nyitott közlekedőajtó eltakarja.'],ajanl:1,
   l:()=>[t('magas','Magas szekrény 55×55','wardrobe',[0,55,288,343],180,{h:240,clr:55,color:FRONT}),ejj('ejb',[55,88,308,343],180),agy([88,234,133,343],180),ejj('ejj',[234,264,308,343],180),kisPolc(),
@@ -114,7 +114,7 @@ function sajatHtml(r){const cel=c=>c.kind==='washer'||c.id==='g-sajat-furdopolc'
 const g=(a,v,n,on)=>'<button data-sv="'+a+'" data-svv="'+v+'" class="'+(on?'on':'')+'">'+n+'</button>';
 function valaszto(r){const m=valasztott(r);return '<b class="cim">'+SZOBA[r].n+(SZOBA[r].v.length>1?': melyiket nézzük?':'')+'</b><div class="vlista">'+SZOBA[r].v.map(v=>'<button data-sv="v" data-svv="'+r+':'+v+'" aria-pressed="'+(m===v)+'" class="'+(m===v?'on':'')+'"><b>'+VALT[v].n+(VALT[v].ajanl?' ★':'')+'</b><span>'+VALT[v].rov+'</span></button>').join('')+'</div>'}
 function panelHtml(r){const v=VALT[valasztott(r)];let o=valaszto(r);if(v){
-  if(r===0)o+='<div class="seg">'+g('gard','',elo.gard?'Gardrób becsukása':'Gardrób kinyitása',elo.gard)+g('etk','',elo.etk?'Asztal összecsukása':'Étkezés 4 főre',elo.etk)+'</div>';
+  if(r===0)o+='<div class="seg">'+g('gard','',elo.gard?'Gardrób becsukása':'Gardrób kinyitása',elo.gard)+([...B.S.items.values()].some(i=>B.lat(i)&&B.catOf(i).kind==='csukott')?g('etk','',elo.etk?'Asztal összecsukása':'Étkezés 4 főre',elo.etk):'')+'</div>';
   if(r===3)o+='<div class="seg">'+g('alacs','',elo.alacs?'Gardrób becsukása':'Gardrób kinyitása',elo.alacs)+g('tarolo','',elo.tarolo?'Tárolófal becsukása':'Tárolófal kinyitása',elo.tarolo)+'</div>';
   if(r===6)o+='<div class="seg">'+g('kosar','',elo.kosar?'Kosár és fiókok betolása':'Kosár és fiókok kihúzása',elo.kosar)+(valasztott(6)==='f2'?g('fugg','',elo.fugg?'Függöny elhúzása':'Függöny behúzása',elo.fugg):'')+'</div>';
   if(v.jo.length+v.ro.length&&!meglevo(valasztott(r)).some(e=>e[1].m))o+='<ul class="small vjr">'+v.jo.map(s=>'<li>✓ '+s+'</li>').join('')+v.ro.map(s=>'<li>– '+s+'</li>').join('')+'</ul>'}

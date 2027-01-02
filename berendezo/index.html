@@ -302,10 +302,13 @@ function tesz(col,id,v){const m=S[kulcsS(col)];if(v)m.set(id,v);else m.delete(id
 const put=(col,id,data)=>tesz(col,id,data),del=(col,id)=>tesz(col,id,null);
 
 /* változások visszavonható módon */
-function change(id,after){const before=S.items.get(id)||null;if(JSON.stringify(before)===JSON.stringify(after))return;hist.push({id,before,after});if(hist.length>200)hist.shift();redo=[];apply(id,after)}
+// a bútor tetején, ülésén lévő dekor: [id, új állapot]; ha a bútor kikerül, ezek is
+function vele(regi,uj){if(!regi||catOf(regi).kind==='dekor')return [];const c=catOf(regi),t=(c.z||0)+magas(c),ules=/^(bed|sofa)$/.test(c.kind),out=[];for(const [id,o] of S.items){const q=o.snap;if(!q||q.kind!=='dekor'||q.allo||!lat(o))continue;const k=catOf(o),z=k.z||0;if(!inItem(regi,o.x,o.y)||!(ules?z>=25&&z<=t+8:Math.abs(z-t)<2))continue;
+  if(!uj){out.push([id,null]);continue}const e=catOf(uj),dz=ules?(e.z||0)-(c.z||0):(e.z||0)+magas(e)-t,[u,v]=local(regi,o.x,o.y),[x,y]=world(uj,u,v),n={...o,x:Math.round(x*10)/10,y:Math.round(y*10)/10,r:(((o.r||0)+(uj.r||0)-(regi.r||0))%360+360)%360};if(Math.abs(dz)>.01)n.m={...o.m,w:k.w,d:k.d,h:k.h,z:Math.max(0,Math.round((z+dz)*10)/10)};out.push([id,n])}return out}
+function change(id,after){const before=S.items.get(id)||null;if(JSON.stringify(before)===JSON.stringify(after))return;const v=vele(before,after).map(q=>[q[0],S.items.get(q[0]),q[1]]);hist.push({id,before,after,v});v.forEach(q=>q[2]?put('items',q[0],q[2]):del('items',q[0]));if(hist.length>200)hist.shift();redo=[];apply(id,after)}
 function apply(id,v){if(v)put('items',id,v);else{del('items',id);if(S.sel===id)S.sel=null}render()}
-function undo(){const h=hist.pop();if(!h)return;redo.push(h);apply(h.id,h.before)}
-function redoF(){const h=redo.pop();if(!h)return;hist.push(h);apply(h.id,h.after)}
+function undo(){const h=hist.pop();if(!h)return;redo.push(h);(h.v||[]).forEach(q=>put('items',q[0],q[1]));apply(h.id,h.before)}
+function redoF(){const h=redo.pop();if(!h)return;hist.push(h);(h.v||[]).forEach(q=>q[2]?put('items',q[0],q[2]):del('items',q[0]));apply(h.id,h.after)}
 
 const catAlap=it=>S.cat.get(it.cat)||builtins.find(b=>b.id===it.cat)||it.snap||{name:'?',w:50,d:50,kind:'box'};
 // it.m = ennek az egy darabnak a saját mérete {w,d,h,z}; a névben szereplő méret is követi
@@ -345,9 +348,9 @@ function tamasz(it,c,list){for(const [x,y] of [[0,-c.d/2-4],[0,c.d/2+4],[-c.w/2-
  return list.some(o=>{if(o===it)return false;const q=catOf(o);return Math.abs((q.z||0)+magas(q)-c.z)<4&&inItem(o,it.x,it.y)})}
 const fix2=()=>window.L3?window.L3.fix2d():{svg:'',tomor:[]};
 function problems(it,list){
- const c=catOf(it),out=[];if(c.kind==='rug'){if(c.fel==='bolyhos'&&samples(c.w,-c.d/2,c.d/2).some(([a,b])=>inDoor(...world(it,a,b))))out.push(['w','Ajtó nyílik fölé: bolyhos szőnyegen elakadhat']);return out}
+ const c=catOf(it),out=[],kicsi=q=>q.kind==='dekor'&&!q.allo;if(kicsi(c))return out;if(c.kind==='rug'){if(c.fel==='bolyhos'&&samples(c.w,-c.d/2,c.d/2).some(([a,b])=>inDoor(...world(it,a,b))))out.push(['w','Ajtó nyílik fölé: bolyhos szőnyegen elakadhat']);return out}
  const mag=q=>[q.z||0,(q.z||0)+(q.h||80)],asztalSzek=(a,b)=>/^(chair|irodaszek)$/.test(a.kind)&&/^(table|ldesk|round)$/.test(b.kind),egyutt=o=>{const q=catOf(o),a=mag(c),b=mag(q);return (c.z||q.z)&&(a[1]<=b[0]||b[1]<=a[0])||asztalSzek(c,q)||asztalSzek(q,c)};
- const others=list.filter(o=>o!==it&&catOf(o).kind!=='rug'&&!egyutt(o));
+ const others=list.filter(o=>o!==it&&catOf(o).kind!=='rug'&&!kicsi(catOf(o))&&!egyutt(o));
  const fx=fix2().tomor,fixh=new Set();let wall=0,door=0,rad=0,abl=0,hit=new Set(),cw=0,ch=new Set();
  for(const [lx,ly] of samples(c.w,-c.d/2,c.d/2)){if(c.kind==='round'&&(lx/(c.w/2))**2+(ly/(c.d/2))**2>1)continue;if(notch(it,c,lx,ly))continue;const [x,y]=world(it,lx,ly);if(!onFloor(x,y))wall++;else if((c.z||0)<200&&inDoor(x,y))door++;if((c.z||0)<72&&(rads.some(q=>inR(x,y,q))||pipes.some(q=>inR(x,y,q))))rad++;if(c.z&&c.z+(c.h||80)>90&&ABLAKNAL.some(q=>inR(x,y,q)))abl++;for(const f of fx)if(inR(x,y,f.r))fixh.add(f.n);for(const o of others)if(inItem(o,x,y))hit.add(catOf(o).name)}
  if(c.clr>0&&S.showClr!==false){const ny=nyitas(it,c);for(const [sx,ly] of samples(ny[2],ny[1],ny[1]+ny[3])){const [x,y]=world(it,sx+ny[0]+ny[2]/2,ly);if(!onFloor(x,y)||fx.some(f=>inR(x,y,f.r)))cw++;for(const o of others)if(inItem(o,x,y))ch.add(catOf(o).name)}}
@@ -408,7 +411,7 @@ function itemSvg(id,it,probs){const c=catOf(it),w=c.w,d=c.d,cls=probs.some(p=>p[
  const nm=c.name||'';const fs=Math.max(7,Math.min(14,ew/(Math.max(6,nm.length)*.52)));
  const body=isL(c)?`<path class="body" d="${lPath(c)}"${it.flip?' transform="scale(-1 1)"':''} fill="${col}" fill-opacity=".92"/>`:c.kind==='round'||c.alak==='kerek'?`<ellipse class="body" rx="${w/2}" ry="${d/2}" fill="${col}"${c.kind==='rug'?' fill-opacity=".55"':''}/>`:`<rect class="body" x="${-w/2}" y="${-d/2}" width="${w}" height="${d}" rx="${c.kind==='table'?4:1.5}" fill="${col}" fill-opacity="${c.kind==='rug'?.55:.92}"/>`;
  const ny=nyitas(it,c),clr=c.clr>0?`<rect class="clr" x="${ny[0]}" y="${ny[1]}" width="${ny[2]}" height="${ny[3]}"/>`:'';
- const lab=eh>22&&c.kind!=='emelveny'&&!(c.z>100&&/^f/.test(it.valt||''))?`<g transform="translate(0 ${isL(c)?-d/2+(c.ad||60)/2:0}) rotate(${-(it.r||0)})"><text class="lab" y="${eh>40?-1:4}" style="font-size:${fs}px">${esc(nm)}</text>${eh>40?`<text class="lab2" y="${fs*.9+2}">${w}×${d}${it.lock?' · zárolva':''}</text>`:''}</g>`:'';
+ const lab=eh>22&&!(c.kind==='dekor'&&!c.allo)&&c.kind!=='emelveny'&&!(c.z>100&&/^f/.test(it.valt||''))?`<g transform="translate(0 ${isL(c)?-d/2+(c.ad||60)/2:0}) rotate(${-(it.r||0)})"><text class="lab" y="${eh>40?-1:4}" style="font-size:${fs}px">${esc(nm)}</text>${eh>40?`<text class="lab2" y="${fs*.9+2}">${w}×${d}${it.lock?' · zárolva':''}</text>`:''}</g>`:'';
  return `<g class="it ${cls}" data-id="${id}" transform="translate(${it.x} ${it.y}) rotate(${it.r||0})">${clr}${body}<g${it.flip?' transform="scale(-1 1)"':''}>${detail(c)}</g>${lab}</g>`}
 
 let probCache=new Map();
@@ -433,7 +436,7 @@ function renderSel(){const el=$('sel'),it=S.sel&&S.items.get(S.sel);el.classList
  <div class="probs">${pr.length?pr.map(p=>`<div class="${p[0]}">${p[0]==='b'?'✕':'!'} ${esc(p[1])}</div>`).join(''):'<span style="color:var(--ok)">✓ Elfér, semmibe nem ütközik</span>'}</div>
  <div class="row"><button data-a="rl" title="Forgatás balra 90°">⟲ 90°</button><button data-a="rr" title="Forgatás jobbra 90°">⟳ 90°</button><button data-a="del" class="dang">Törlés</button><button class="tb" data-a="tobb">${el.classList.contains('mind')?'Kevesebb':'Több…'}</button><button data-a="x" class="pri" title="Kijelölés vége (Esc)">Kész</button></div>
  <div class="row tobb"><input type="range" min="-180" max="180" step="1" value="${Math.round(((it.r||0)+540)%360-180)}" data-a="rng" aria-label="Finom forgatás"><span class="m" id="deg">${Math.round(it.r||0)}°</span><button data-a="wall" title="A legközelebbi fal irányához forgat">Falhoz igazít</button></div>
- <div class="row tobb"><button data-a="flip">Tükrözés</button><button data-a="dup">Másolat</button><button data-a="lock" class="${it.lock?'on':''}">${it.lock?'Zárolva':'Zárolás'}</button><button data-a="edit">Név, egyéb adat</button>${url?`<a class="lk" style="min-height:40px;padding:0 12px" href="${esc(url)}" target="_blank" rel="noopener">Termékoldal ↗</a>`:''}</div>`;
+ <div class="row tobb"><button data-a="flip">Tükrözés</button><button data-a="dup">Másolat</button><button data-a="lock" class="${it.lock?'on':''}">${it.lock?'Zárolva':'Zárolás'}</button>${c.kind==='dekor'?'':'<button data-a="edit">Név, egyéb adat</button>'}${url?`<a class="lk" style="min-height:40px;padding:0 12px" href="${esc(url)}" target="_blank" rel="noopener">Termékoldal ↗</a>`:''}</div>`;
  el.querySelector('.t').textContent=c.name}
 
 /* ---------- Oldalsáv ---------- */
@@ -503,7 +506,7 @@ $('gen').addEventListener('submit',e=>{e.preventDefault();const w=gn('w'),d=gn('
 genPreview();
 
 /* ---------- Műveletek ---------- */
-const EXTRA=['h','z','fej','kar','polcok','belso','vak','ny','nov','L','aw','ad','fel','alak'];
+const EXTRA=['h','z','fej','kar','polcok','belso','vak','ny','nov','L','aw','ad','fel','alak','dt','v','allo'];
 function snapshotOf(c){const o={name:c.name,w:c.w,d:c.d,kind:c.kind,cat:c.cat,clr:c.clr||0,color:c.color||''};if(c.kind==='ldesk'){o.aw=c.aw||40;o.ad=c.ad||60}for(const k of EXTRA)if(c[k])o[k]=c[k];return o}
 function addItem(cid){const c=allCat().find(x=>x.id===cid);if(!c)return;
  if(c.sajat){const e=[...S.items].find(q=>(q[1].cat===cid||q[1].valt&&q[1].snap?.sajat===cid)&&lat(q[1]));if(e){S.sel=e[0];render();setStatus('Ez már bent van, kijelöltem','ok');setTimeout(allapot,4000);latsszon();return}}// ebből csak egy van
@@ -517,18 +520,21 @@ function upd(fn){const id=S.sel,it=S.items.get(id);if(!it)return;const n={...it}
 /* Egy darab méretezése. Amelyik oldala falnál áll, az ott marad; ha egyik sem, a közepe marad helyben. */
 // forma váltása: a fő rész a helyén marad, a szár előre nő ki belőle
 const hatul=(it,c,d,m)=>{const [x,y]=world(it,0,(d-c.d)/2);return {...it,m,x:Math.round(x*2)/2,y:Math.round(y*2)/2}};
-function forma(id,l){const it=S.items.get(id),c=catOf(it);if(isL(c)===l)return;const t={...it.m,w:c.w};if(c.h)t.h=c.h;
+function formaUj(it,l){const c=catOf(it);if(isL(c)===l)return null;const t={...it.m,w:c.w};if(c.h)t.h=c.h;
  if(l){const ad=Math.round(c.d);Object.assign(t,{L:1,ad,aw:Math.round(Math.max(10,Math.min(ad,c.w/2))),d:Math.round(ad+Math.max(50,Math.min(80,ad)))})}else{Object.assign(t,{L:0,d:c.ad||60});if(c.kind==='ldesk')t.kind='table'}
- S.selUj=true;change(id,hatul(it,c,t.d,t));latsszon()}
+ return hatul(it,c,t.d,t)}
+function forma(id,l){const n=formaUj(S.items.get(id),l);if(!n)return;S.selUj=true;change(id,n);latsszon()}
 const HATAR={gardrob:{w:60,h:130},tarolofal:{w:38,h:130},alacsony:{w:40,h:60},ldesk:{w:60,d:80}};
+// egy méret átírása a megengedett határok közt: {n: az új darab, ha változott; uzen: ha a határ miatt más lett}
+function meretUj(it,k,v){const c=catOf(it),also=isL(c)&&(k==='w'||k==='d')?(k==='w'?c.aw||40:c.ad||60)+10:k==='aw'||k==='ad'?10:HATAR[c.kind]?.[k]||(k==='z'?0:c.kind==='falipolc'||c.kind==='parafa'||c.kind==='dekor'||k==='h'?1:5),felso=k==='aw'?c.w-10:k==='ad'?c.d-10:k==='z'?250:k==='h'?262-(c.z||0):700,uj=Math.max(also,Math.min(felso,Math.round(v)));
+ return {uzen:uj!==Math.round(v)?(uj===also?'Legalább ':'Legfeljebb ')+uj+' cm lehet':'',n:uj===(k==='h'?magas(c):c[k]||0)?null:atmeretez(it,k,uj)}}
 function meret(id,k,v){const it=S.items.get(id);if(!it||!isFinite(v))return;if(it.lock){setStatus('Zárolt bútor — előbb oldd fel','warn');return}
- const c=catOf(it),also=isL(c)&&(k==='w'||k==='d')?(k==='w'?c.aw||40:c.ad||60)+10:k==='aw'||k==='ad'?10:HATAR[c.kind]?.[k]||(k==='z'?0:c.kind==='falipolc'||c.kind==='parafa'||k==='h'?1:5),felso=k==='aw'?c.w-10:k==='ad'?c.d-10:k==='z'?250:k==='h'?262-(c.z||0):700,uj=Math.max(also,Math.min(felso,Math.round(v)));if(uj!==Math.round(v))setStatus((uj===also?'Legalább ':'Legfeljebb ')+uj+' cm lehet','warn'),setTimeout(allapot,4000);
- const alap=k==='h'?magas(c):c[k]||0;S.selUj=true;if(uj===alap){render();return}
- change(id,atmeretez(it,k,uj));latsszon()}
+ const e=meretUj(it,k,v);if(e.uzen)setStatus(e.uzen,'warn'),setTimeout(allapot,4000);S.selUj=true;if(!e.n){render();return}change(id,e.n);latsszon()}
 function atmeretez(it,k,uj){const c=catOf(it),n={...it,m:{...it.m,w:c.w,d:c.d,[k]:uj}};if(c.h&&k!=='h')n.m.h=c.h;
  if(k==='w'||k==='d'){const alap=c[k],fal=e=>[-.35,0,.35].filter(t=>{const p=k==='w'?world(it,e*(c.w/2+6),t*c.d):world(it,t*c.w,e*(c.d/2+6));return !onFloor(p[0],p[1])}).length>1,a=fal(-1),b=fal(1),el=a===b?0:(uj-alap)/2*(a?1:-1),[x,y]=k==='w'?world(it,el,0):world(it,0,el);n.x=Math.round(x*2)/2;n.y=Math.round(y*2)/2}
  return n}
-function eredetiMeret(id){const it=S.items.get(id),c=catAlap(it);let n=atmeretez(it,'w',c.w);const most=catOf(n);n=isL(most)!==isL(c)?hatul(n,most,c.d,n.m):atmeretez(n,'d',c.d);delete n.m;if(it.m?.fel||it.m?.alak!==undefined)n.m={w:c.w,d:c.d,...(it.m.fel?{fel:it.m.fel}:{}),...(it.m.alak!==undefined?{alak:it.m.alak}:{})};S.selUj=true;change(id,n)}
+function eredetiUj(it){const c=catAlap(it);let n=atmeretez(it,'w',c.w);const most=catOf(n);n=isL(most)!==isL(c)?hatul(n,most,c.d,n.m):atmeretez(n,'d',c.d);delete n.m;if(it.m?.fel||it.m?.alak!==undefined)n.m={w:c.w,d:c.d,...(it.m.fel?{fel:it.m.fel}:{}),...(it.m.alak!==undefined?{alak:it.m.alak}:{})};return n}
+function eredetiMeret(id){const n=eredetiUj(S.items.get(id));S.selUj=true;change(id,n)}
 // telefonon a panel alul van: ha takarná a kijelölt bútort, a rajzot feljebb csúsztatjuk
 function latsszon(){const b=svg.querySelector('.selbox'),p=$('sel');if(!b||getComputedStyle(p).position!=='fixed')return;const t=b.getBoundingClientRect().bottom+12-p.getBoundingClientRect().top;if(t>0){vb.y+=t*Math.max(vb.w/svg.clientWidth,vb.h/svg.clientHeight);setVB()}}
 function nearestWallAngle(it){let best=null,bd=1e9;for(const [a,b] of segs){const vx=b[0]-a[0],vy=b[1]-a[1],L2=vx*vx+vy*vy;let t=((it.x-a[0])*vx+(it.y-a[1])*vy)/L2;t=Math.max(0,Math.min(1,t));const dd=Math.hypot(a[0]+t*vx-it.x,a[1]+t*vy-it.y);if(dd<bd){bd=dd;best=Math.atan2(vy,vx)*180/Math.PI}}
@@ -641,14 +647,15 @@ function kapcs(){if(!KULCS||!window.EventSource||forras&&forras.readyState!==2)r
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)kapcs()});addEventListener('online',kapcs);
 loadLocal();if(!planIds().includes(S.plan))S.plan='k4';
 fit();renderCats();renderCat();render();allapot();kapcs();
-window.BER={valaszt,lat,snapshotOf,gondok:(it,id)=>problems(it,[...S.items].filter(e=>e[0]!==id&&lat(e[1])).map(e=>e[1]).concat(it)),gond:id=>{const l=[...S.items.values()].filter(lat),it=S.items.get(id);return it?problems(it,l):[]},S,rooms,openings,doors,wins,rads,pipes,builtins,COL,catOf,inPoly,put,del,uid,esc,ask,render,setStatus};
+window.BER={meretUj,formaUj,eredetiUj,vele,inDoor,isL,magas,LEHET_L,valaszt,lat,snapshotOf,gondok:(it,id)=>problems(it,[...S.items].filter(e=>e[0]!==id&&lat(e[1])).map(e=>e[1]).concat(it)),gond:id=>{const l=[...S.items.values()].filter(lat),it=S.items.get(id);return it?problems(it,l):[]},S,rooms,openings,doors,wins,rads,pipes,builtins,COL,catOf,inPoly,put,del,uid,esc,ask,render,setStatus};
 $('b3k').onclick=()=>window.L3.konyha();$('b3e').onclick=()=>window.L3.eloszoba();
 $('b3d').onclick=()=>window.L3?window.L3.nyit():setStatus('A 3D-nézet nem töltődött be','warn');
 }
 </script>
-<script src="konyha3d.js?v=12"></script>
-<script src="eloszoba3d.js?v=12"></script>
-<script src="szobak3d.js?v=12"></script>
-<script src="lakas3d.js?v=12"></script>
+<script src="konyha3d.js?v=13"></script>
+<script src="eloszoba3d.js?v=13"></script>
+<script src="szobak3d.js?v=13"></script>
+<script src="dekor3d.js?v=13"></script>
+<script src="lakas3d.js?v=13"></script>
 </body>
 </html>
